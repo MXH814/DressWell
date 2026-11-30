@@ -13,7 +13,7 @@ WORKSPACE_ID="${AIDAP_WORKSPACE_ID:-dandy-ivy-2dcdf546}"
 BRANCH_ID="${AIDAP_BRANCH_ID:-br-zappy-cow-0c18ba64}"
 VPC_ID="${AIDAP_VPC_ID:-vpc-btal8a8il4ao5h0b2tgigkvy}"
 SUBNET_ID="${AIDAP_SUBNET_ID:-subnet-btalit2g7nk05h0b2ukv0zec}"
-SUSPEND_TIMEOUT="${AIDAP_SUSPEND_TIMEOUT_SECONDS:-600}"
+SUSPEND_TIMEOUT="${AIDAP_SUSPEND_TIMEOUT_SECONDS:-300}"
 PROFILE_NAME="${VOLC_PROFILE_NAME:-dresswell-ci}"
 
 SUPA_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION" --workdir "$ROOT_DIR")
@@ -65,7 +65,7 @@ fi
 
 for attempt in $(seq 1 36); do
   WS_STATUS="$(ve aidap DescribeWorkspaceDetail --WorkspaceId "$WORKSPACE_ID" "${VE_FLAGS[@]}" --query "Result.Workspace.WorkspaceStatus" --output text)"
-  BR_STATUS="$(byted-supabase-cli branches get "$BRANCH_ID" --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null | python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "{}"); print(d.get("BranchStatus") or d.get("status") or "Unknown")' || echo "Unknown")"
+  BR_STATUS="$(byted-supabase-cli branches list --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null | python3 -c "import json,sys; items=json.loads(sys.stdin.read() or '[]'); items=items if isinstance(items,list) else items.get('branches',[]); m=[b for b in items if b.get('BranchId')=='$BRANCH_ID'] or items; print((m[0].get('BranchStatus') or m[0].get('status') or 'Unknown') if m else 'Unknown')" || echo "Unknown")"
   echo "  Attempt $attempt/36 -> Workspace=$WS_STATUS, Branch=$BR_STATUS"
   if [[ "$WS_STATUS" == "Running" && ( "$BR_STATUS" == "Running" || "$BR_STATUS" == "Ready" || "$BR_STATUS" == "Active" ) ]]; then
     break
@@ -113,10 +113,13 @@ p = urllib.parse.quote(env["POSTGRES_PASSWORD"], safe="")
 h = env["POSTGRES_HOST"]
 d = env["POSTGRES_DATABASE"]
 db_url = f"postgresql://{u}:{p}@{h}:5432/{d}?sslmode=require&connect_timeout=30"
-print(f"export RESOLVED_SUPABASE_URL={shlex.quote(env[\"SUPABASE_URL\"].rstrip(\"/\"))}")
-print(f"export RESOLVED_SUPABASE_ANON_KEY={shlex.quote(env[\"SUPABASE_ANON_KEY\"])}")
-print(f"export RESOLVED_SUPABASE_SERVICE_ROLE_KEY={shlex.quote(env[\"SUPABASE_SERVICE_ROLE_KEY\"])}")
-print(f"export RESOLVED_DATABASE_URL={shlex.quote(db_url)}")
+su = env["SUPABASE_URL"].rstrip("/")
+ak = env["SUPABASE_ANON_KEY"]
+sk = env["SUPABASE_SERVICE_ROLE_KEY"]
+print("export RESOLVED_SUPABASE_URL=" + shlex.quote(su))
+print("export RESOLVED_SUPABASE_ANON_KEY=" + shlex.quote(ak))
+print("export RESOLVED_SUPABASE_SERVICE_ROLE_KEY=" + shlex.quote(sk))
+print("export RESOLVED_DATABASE_URL=" + shlex.quote(db_url))
 '
 )"
 
@@ -138,31 +141,34 @@ fi
 PRISMA_SCHEMA="$ROOT_DIR/services/api-server/prisma/schema.prisma"
 
 USER_TABLE_EXISTS="$(
-  byted-supabase-cli db query "SELECT to_regclass('public.\"User\"') AS reg;" \
+  byted-supabase-cli db query "SELECT count(*)::int AS cnt FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';" \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
     "${SUPA_FLAGS[@]}" -o json 2>/dev/null | python3 -c '
 import json, sys
-raw = sys.stdin.read()
-print("yes" if "\"User\"" in raw or "User" in raw and "null" not in raw.lower() else "no")
+d = json.loads(sys.stdin.read() or "{}")
+rows = d.get("rows") if isinstance(d, dict) else d
+cnt = int(rows[0].get("cnt", 0)) if isinstance(rows, list) and rows else 0
+print("yes" if cnt > 0 else "no")
 ' || echo "no"
 )"
 
 if [[ -f "$PRISMA_SCHEMA" ]]; then
+  if [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
+    # AIDAP pre-populates `public.health_check`, which triggers Prisma P3005 on initial deploy
+    # unless baseline DDL is applied and marked resolved first.
+    byted-supabase-cli db query -f "$BASELINE_SQL" \
+      --workspace-id "$WORKSPACE_ID" \
+      --branch-id "$BRANCH_ID" \
+      "${SUPA_FLAGS[@]}" -o json >/dev/null
+    USER_TABLE_EXISTS="yes"
+  fi
   if [[ "$USER_TABLE_EXISTS" == "yes" ]]; then
     npx --prefix "$ROOT_DIR/services/api-server" prisma migrate resolve \
       --applied 20261130000000_aidap_postgres_foundation \
       --schema "$PRISMA_SCHEMA" >/dev/null 2>&1 || true
   fi
-  if ! npx --prefix "$ROOT_DIR/services/api-server" prisma migrate deploy --schema "$PRISMA_SCHEMA"; then
-    echo "  Prisma direct TCP migrate fallback -> applying via AIDAP Management SQL API..."
-    if [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
-      byted-supabase-cli db query -f "$BASELINE_SQL" \
-        --workspace-id "$WORKSPACE_ID" \
-        --branch-id "$BRANCH_ID" \
-        "${SUPA_FLAGS[@]}" -o json >/dev/null
-    fi
-  fi
+  npx --prefix "$ROOT_DIR/services/api-server" prisma migrate deploy --schema "$PRISMA_SCHEMA"
 elif [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
   byted-supabase-cli db query -f "$BASELINE_SQL" \
     --workspace-id "$WORKSPACE_ID" \
@@ -226,18 +232,7 @@ byted-supabase-cli ai-gateway quota set-default \
   --image-limit 200 \
   "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
 
-AI_GW_KEY="${AIDAP_AI_GATEWAY_API_KEY:-}"
-if [[ -z "${VISION_MODEL_API_KEY:-}" || -z "${CHAT_MODEL_API_KEY:-}" ]]; then
-  AI_GW_KEY="$(
-    byted-supabase-cli ai-gateway api-keys create "${SUPA_FLAGS[@]}" -o json 2>/dev/null | python3 -c '
-import json, sys
-d = json.loads(sys.stdin.read() or "{}")
-for k in ("api_key", "key", "token", "secret", "value"):
-    if isinstance(d.get(k), str) and d[k]:
-        print(d[k]); break
-' || true
-  )"
-fi
+AI_GW_KEY="${AIDAP_AI_GATEWAY_API_KEY:-$SUPABASE_SERVICE_ROLE_KEY}"
 export VISION_PROVIDER="${VISION_PROVIDER:-aidap_ai_gateway}"
 export VISION_MODEL_BASE_URL="${VISION_MODEL_BASE_URL:-${SUPABASE_URL}/v1}"
 export VISION_MODEL_NAME="${VISION_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
@@ -373,8 +368,8 @@ pairs = {
     "AIDAP_REGION": os.environ.get("AIDAP_REGION", "cn-beijing"),
     "AIDAP_WORKSPACE_ID": os.environ.get("AIDAP_WORKSPACE_ID", "dandy-ivy-2dcdf546"),
     "AIDAP_BRANCH_ID": os.environ.get("AIDAP_BRANCH_ID", "br-zappy-cow-0c18ba64"),
-    "SUPABASE_STORAGE_BUCKET_USER_PHOTOS": os.environ.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS", "dresswell-user-photos"),
-    "SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS": os.environ.get("SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS", "dresswell-catalog-assets"),
+    "DRESSWELL_BUCKET_USER_PHOTOS": os.environ.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS", "dresswell-user-photos"),
+    "DRESSWELL_BUCKET_CATALOG_ASSETS": os.environ.get("SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS", "dresswell-catalog-assets"),
     "UPSTREAM_API_BASE_URL": os.environ.get("UPSTREAM_API_BASE_URL", ""),
     "MAINTENANCE_API_TOKEN": os.environ.get("MAINTENANCE_API_TOKEN", ""),
 }

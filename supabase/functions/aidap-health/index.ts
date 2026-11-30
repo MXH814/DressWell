@@ -24,9 +24,11 @@ Deno.serve(async (req: Request) => {
     "",
   );
   const userPhotosBucket =
+    Deno.env.get("DRESSWELL_BUCKET_USER_PHOTOS") ??
     Deno.env.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS") ??
     "dresswell-user-photos";
   const catalogAssetsBucket =
+    Deno.env.get("DRESSWELL_BUCKET_CATALOG_ASSETS") ??
     Deno.env.get("SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS") ??
     "dresswell-catalog-assets";
 

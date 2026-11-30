@@ -225,6 +225,7 @@ Deno.serve(async (req: Request) => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const userPhotosBucket =
+    Deno.env.get("DRESSWELL_BUCKET_USER_PHOTOS") ??
     Deno.env.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS") ??
     "dresswell-user-photos";
 
