@@ -58,9 +58,23 @@ if [[ "$WS_STATUS" == "Closed" ]]; then
   exit 2
 fi
 
-if [[ "$WS_STATUS" == "Suspended" || "$WS_STATUS" == "Paused" || "$WS_STATUS" == "Stopped" ]]; then
-  log "Starting sleeping AIDAP Workspace $WORKSPACE_ID..."
-  byted-supabase-cli projects start --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" --yes || true
+if [[ "$WS_STATUS" == "Stopped" || "$WS_STATUS" == "Stopping" || "$WS_STATUS" == "Paused" ]]; then
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo "## DressWell AIDAP Power Switch Locked (\`$WS_STATUS\`)"
+      echo ""
+      echo "- AIDAP Workspace \`$WORKSPACE_ID\` is currently locked OFF (\`$WS_STATUS\`) by the Ops Agent."
+      echo "- **Action Required**: Ask \`@运维Agent 开启 AIDAP\` in the team group chat, then re-run this workflow."
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
+  echo "::error::AIDAP Workspace $WORKSPACE_ID is currently locked OFF ($WS_STATUS) by @运维Agent. Ask @运维Agent in the group chat to turn it ON before deploying." >&2
+  exit 3
+fi
+
+if [[ "$WS_STATUS" == "Suspended" ]]; then
+  log "Waking auto-sleeping AIDAP Workspace $WORKSPACE_ID via gateway ping..."
+  GATEWAY_WAKE_URL="${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
+  curl -sS --max-time 25 "${GATEWAY_WAKE_URL}/api/v1/health/ready" >/dev/null 2>&1 || true
 fi
 
 for attempt in $(seq 1 36); do

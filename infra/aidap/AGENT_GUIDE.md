@@ -18,7 +18,8 @@
 | **AI Gateway Base URL** | `https://br-zappy-cow-0c18ba64.supabase.aidap-global.cn-beijing.volces.com/v1` | OpenAI-compatible (`/chat/completions`), default model `bytedance/doubao-seed-2.0-mini` |
 | **PostgreSQL Direct Host** | `cp-bloom-spark-8d817c20.pg7.aidap-global.cn-beijing.volces.com:5432` | Database `postgres`, user `postgres`, `sslmode=require` |
 | **Storage Private Buckets** | `dresswell-user-photos`, `dresswell-catalog-assets` | Private (`public=false`), `15 MB` limit, `jpeg/png/webp/heic/heif`, RLS enabled |
-| **CI IAM Sub-Account** | `dresswell-ci` | Least-privilege CI user for GitHub Actions & CLI |
+| **Exclusive Power-Switch IAM** | `dresswell-ops-bot` | **Only** group-chat `@运维Agent` can start/stop AIDAP (see [`OPS_AGENT_GUIDE.md`](./OPS_AGENT_GUIDE.md)) |
+| **CI IAM Sub-Account** | `dresswell-ci` | Auto-deploy CI user; **explicitly denied** `StartWorkspace` / `StopWorkspace` / `DeleteWorkspace` |
 | **Cloud VPC / Subnet** | `vpc-btal8a8il4ao5h0b2tgigkvy` / `subnet-btalit2g7nk05h0b2ukv0zec` | `cn-beijing` |
 
 ---
@@ -88,11 +89,12 @@ Depending on who consumes the variable, update the corresponding target(s):
 
 ### 4.2 How to Write Data or Change Schema in PostgreSQL
 
-> **Important**: Because `SuspendTimeoutSeconds = 300`, if no requests hit AIDAP in the last 5 minutes, wake the workspace first:
-> ```bash
-> export PATH="$HOME/.local/bin:$PATH"
-> byted-supabase-cli projects start --workspace-id dandy-ivy-2dcdf546 --yes
-> ```
+> **Important — `Suspended` vs `Stopped`**:
+> - If AIDAP is **`Suspended`** (normal 5-min idle auto-sleep while ON), any plain HTTP request wakes it automatically in ~6s:
+>   ```bash
+>   curl -sS --max-time 25 https://br-zappy-cow-0c18ba64.supabase.aidap-global.cn-beijing.volces.com/api/v1/health/ready
+>   ```
+> - If AIDAP is **`Stopped`** (hard-locked OFF), neither teammates nor `dresswell-ci` have IAM permission to start it (`AccessDenied`). Ask `@运维Agent 开启 AIDAP` in the team group chat (backed by [`OPS_AGENT_GUIDE.md`](./OPS_AGENT_GUIDE.md)).
 
 There are **3 supported ways** to write data or modify schema:
 
@@ -169,7 +171,7 @@ When a teammate reports an error, follow this symptom-to-fix table:
 
 | Symptom / Error | Root Cause | Diagnostic & Fix Commands |
 | --- | --- | --- |
-| **`HTTP 503: {"message":"workspace or branch is not ready"}`** or `OperationDenied_BranchNotReady` | Workspace auto-slept (`Suspended` after 5 min idle) or is still waking up | 1. Check status: `ve aidap DescribeWorkspaceDetail --WorkspaceId dandy-ivy-2dcdf546 --region cn-beijing --query "Result.Workspace.WorkspaceStatus"`<br>2. If `Suspended`: `byted-supabase-cli projects start --workspace-id dandy-ivy-2dcdf546 --yes` and poll `branches list` ~15s until `BranchStatus == "Ready"`. |
+| **`HTTP 503: {"message":"workspace or branch is not ready"}`** or `OperationDenied_BranchNotReady` | Either auto-sleeping (`Suspended` after 5 min idle) or hard-locked OFF (`Stopped` by `@运维Agent`) | 1. Check status: `ve aidap DescribeWorkspaceDetail --WorkspaceId dandy-ivy-2dcdf546 --region cn-beijing --query "Result.Workspace.WorkspaceStatus"`<br>2. If `Suspended`: send any HTTP GET (`curl -sS --max-time 25 https://br-zappy-cow-0c18ba64.supabase.aidap-global.cn-beijing.volces.com/api/v1/health/ready`) — wakes in ~6s.<br>3. If `Stopped`: ask `@运维Agent 开启 AIDAP` in the group chat (only `dresswell-ops-bot` has `StartWorkspace` / `StopWorkspace` IAM permission). |
 | **`WorkspaceStatus: "Closed"`** or `OperationDenied_InvalidWorkspaceStatus` on `projects start` | Volcano Engine account `2131329250` has `AvailableBalance <= 0` (arrears > 2h shuts workspace down; > 7d deletes it!) | 1. Check balance (root profile): `ve billing QueryBalanceAcct --region cn-beijing`<br>2. Top up account `2131329250` so `AvailableBalance > 0`; workspace recovers to `Suspended`/`Running`, then run `bash infra/aidap/bootstrap-cloud.sh` (which also re-enables public endpoints). |
 | **GitHub push rejected: `GH006: Protected branch update failed for refs/heads/main`** | `MXH814/DressWell` protects `main` (requires PR + `repository-checks` + 1 collaborator review) | Never push directly to `main`. Push a feature branch (`git checkout -b feat/... && git push -u origin HEAD`), open a PR (`gh pr create`), wait for `repository-checks`, and request 1 review (or use `bash infra/aidap/push-to-dresswell.sh`). |
 | **CI `repository-checks` fails in `check_docs.py`** | Broken relative link in any `.md` file, empty `.md` file, or deleted `README.md` / `docs/course.md` / `docs/research-plan.md` | Run `python3 .github/scripts/check_docs.py` locally before pushing. Fix relative paths or wrap code/route paths in backticks `` `/api/v1` `` instead of Markdown links. |

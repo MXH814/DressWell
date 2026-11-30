@@ -57,5 +57,6 @@ This directory contains the SQL policies and operational runbook for deploying t
 ## 4. Team & AI Agent Cloud Operations Runbook
 
 - **[`AGENT_GUIDE.md`](./AGENT_GUIDE.md)** — Full team & AI Agent handbook (drop `@infra/aidap/AGENT_GUIDE.md` directly into Cursor / Claude Code / Codex): covers CI/CD auto-deployment, adding/rotating secrets, writing/importing data into PostgreSQL, daily maintenance, and the complete troubleshooting playbook.
+- **[`OPS_AGENT_GUIDE.md`](./OPS_AGENT_GUIDE.md)** & **[`ops-switch.sh`](./ops-switch.sh)** — Exclusive group-chat `@运维Agent` handbook & power-switch CLI (`status | on | off | sleep`) backed by isolated IAM sub-account `dresswell-ops-bot`.
 - **[`bootstrap-cloud.sh`](./bootstrap-cloud.sh)** — Idempotent cloud initializer & deployer invoked automatically by GitHub Actions (`.github/workflows/deploy-aidap.yml`) on `main`.
 - **[`push-to-dresswell.sh`](./push-to-dresswell.sh)** — Safe PR release helper for `MXH814/DressWell`.
