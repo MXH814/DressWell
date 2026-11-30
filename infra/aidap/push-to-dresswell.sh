@@ -56,5 +56,9 @@ PR_URL="$(gh pr create -R "$TARGET_REPO_SLUG" \
 echo "[push-to-dresswell] Created PR: $PR_URL"
 echo "[push-to-dresswell] Waiting for required checks and merging..."
 gh pr checks "$PR_URL" --watch
-gh pr merge "$PR_URL" --merge --delete-branch
-echo "[push-to-dresswell] Merged into $BASE_BRANCH! Automatic AIDAP deployment is now running."
+if gh pr merge "$PR_URL" --merge --delete-branch 2>/dev/null; then
+  echo "[push-to-dresswell] Merged into $BASE_BRANCH! Automatic AIDAP deployment is now running."
+else
+  gh pr merge "$PR_URL" --merge --auto --delete-branch 2>/dev/null || true
+  echo "[push-to-dresswell] PR checks passed! Once 1 collaborator approves $PR_URL, merging into $BASE_BRANCH will automatically trigger AIDAP deployment."
+fi
