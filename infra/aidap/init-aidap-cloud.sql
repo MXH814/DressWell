@@ -207,3 +207,77 @@ BEGIN
   END IF;
 END
 $$;
+
+-- ============================================================================
+-- 5. Sanitized Ops Readiness Snapshot RPC (service_role only, zero PII)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.dresswell_ops_readiness()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_total_tables INT := 0;
+  v_rls_tables INT := 0;
+  v_unprotected TEXT[] := ARRAY[]::TEXT[];
+  v_storage_policies INT := 0;
+  v_users INT := 0;
+  v_products INT := 0;
+  v_products_ready INT := 0;
+  v_wardrobe INT := 0;
+  v_sessions INT := 0;
+  v_assets INT := 0;
+BEGIN
+  SELECT
+    count(*)::INT,
+    count(*) FILTER (WHERE c.relrowsecurity)::INT,
+    COALESCE(array_agg(c.relname ORDER BY c.relname) FILTER (WHERE NOT c.relrowsecurity), ARRAY[]::TEXT[])
+  INTO v_total_tables, v_rls_tables, v_unprotected
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relkind = 'r'
+    AND c.relname NOT LIKE '\_%'
+    AND c.relname <> 'health_check';
+
+  SELECT count(*)::INT INTO v_storage_policies
+  FROM pg_policies
+  WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'dresswell_%';
+
+  IF to_regclass('public."User"') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*)::INT FROM public."User"' INTO v_users;
+  END IF;
+  IF to_regclass('public."Product"') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*)::INT, count(*) FILTER (WHERE "tagStatus" IN (''verified'', ''completed''))::INT FROM public."Product"'
+      INTO v_products, v_products_ready;
+  END IF;
+  IF to_regclass('public."WardrobeItem"') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*)::INT FROM public."WardrobeItem"' INTO v_wardrobe;
+  END IF;
+  IF to_regclass('public."QuerySession"') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*)::INT FROM public."QuerySession"' INTO v_sessions;
+  END IF;
+  IF to_regclass('public."ImageAsset"') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*)::INT FROM public."ImageAsset" WHERE "deletedAt" IS NULL' INTO v_assets;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'publicTablesTotal', v_total_tables,
+    'publicTablesRlsEnabled', v_rls_tables,
+    'unprotectedPublicTables', v_unprotected,
+    'storageRlsPolicies', v_storage_policies,
+    'counts', jsonb_build_object(
+      'users', v_users,
+      'productsTotal', v_products,
+      'productsVerified', v_products_ready,
+      'wardrobeItems', v_wardrobe,
+      'sessions', v_sessions,
+      'activeImageAssets', v_assets
+    )
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dresswell_ops_readiness() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.dresswell_ops_readiness() TO service_role, postgres;

@@ -9,11 +9,20 @@ function createRequestId(): string {
   return `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
+interface BucketRecord {
+  id?: string;
+  name?: string;
+  public?: boolean;
+  file_size_limit?: number | null;
+  allowed_mime_types?: string[] | null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: CORS_HEADERS });
   }
 
+  const startedAt = Date.now();
   const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -42,41 +51,93 @@ Deno.serve(async (req: Request) => {
       : {};
 
   let authReady = false;
+  let authAnonymousEnabled: boolean | null = null;
+  let authAutoconfirm: boolean | null = null;
   let dbReady = false;
+  let dbSnapshot: Record<string, unknown> | null = null;
   let bucketsReady = false;
   let aiGatewayReady = false;
+  let aiModelsCount: number | null = null;
   let upstreamReady: boolean | null = null;
   let foundBuckets: string[] = [];
+  let bucketDetails: Array<Record<string, unknown>> = [];
 
   if (supabaseUrl && Object.keys(authHeaders).length > 0) {
-    const [authRes, dbRes, storageRes, aiRes] = await Promise.allSettled([
+    const [authRes, dbRes, rpcRes, storageRes, aiRes] = await Promise.allSettled([
       fetch(`${supabaseUrl}/auth/v1/settings`, { headers: authHeaders }),
       fetch(`${supabaseUrl}/rest/v1/User?select=id&limit=1`, {
         headers: authHeaders,
+      }),
+      fetch(`${supabaseUrl}/rest/v1/rpc/dresswell_ops_readiness`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: "{}",
       }),
       fetch(`${supabaseUrl}/storage/v1/bucket`, { headers: authHeaders }),
       fetch(`${supabaseUrl}/v1/models`, { headers: authHeaders }),
     ]);
 
-    authReady = authRes.status === "fulfilled" && authRes.value.ok;
+    if (authRes.status === "fulfilled" && authRes.value.ok) {
+      authReady = true;
+      const settings = (await authRes.value.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      if (typeof settings.external_anonymous_users_enabled === "boolean") {
+        authAnonymousEnabled = settings.external_anonymous_users_enabled;
+      }
+      if (typeof settings.mailer_autoconfirm === "boolean") {
+        authAutoconfirm = settings.mailer_autoconfirm;
+      }
+    }
+
     dbReady = dbRes.status === "fulfilled" && dbRes.value.ok;
+    if (rpcRes.status === "fulfilled" && rpcRes.value.ok) {
+      dbSnapshot = (await rpcRes.value.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null;
+    }
 
     if (storageRes.status === "fulfilled" && storageRes.value.ok) {
-      const buckets = (await storageRes.value.json().catch(() => [])) as Array<{
-        id?: string;
-        name?: string;
-      }>;
+      const buckets = (await storageRes.value.json().catch(() => [])) as BucketRecord[];
       foundBuckets = buckets
         .map((b) => b.id ?? b.name ?? "")
         .filter((name) => name.length > 0);
       bucketsReady =
         foundBuckets.includes(userPhotosBucket) &&
         foundBuckets.includes(catalogAssetsBucket);
+      bucketDetails = buckets
+        .filter((b) =>
+          [userPhotosBucket, catalogAssetsBucket].includes(b.id ?? b.name ?? ""),
+        )
+        .map((b) => {
+          const mimes = Array.isArray(b.allowed_mime_types)
+            ? b.allowed_mime_types
+            : [];
+          return {
+            id: b.id ?? b.name ?? "",
+            isPrivate: b.public === false,
+            maxSizeMB: b.file_size_limit
+              ? Math.round((b.file_size_limit / (1024 * 1024)) * 10) / 10
+              : null,
+            heicSupported:
+              mimes.includes("image/heic") && mimes.includes("image/heif"),
+          };
+        });
     }
 
-    aiGatewayReady =
-      aiRes.status === "fulfilled" &&
-      (aiRes.value.ok || aiRes.value.status === 401);
+    if (aiRes.status === "fulfilled") {
+      aiGatewayReady = aiRes.value.ok || aiRes.value.status === 401;
+      if (aiRes.value.ok) {
+        const modelsJson = (await aiRes.value.json().catch(() => ({}))) as {
+          data?: unknown[];
+        };
+        if (Array.isArray(modelsJson.data)) {
+          aiModelsCount = modelsJson.data.length;
+        }
+      }
+    }
   }
 
   if (upstreamUrl) {
@@ -99,20 +160,34 @@ Deno.serve(async (req: Request) => {
       requestId: createRequestId(),
       data: {
         status: allCoreReady ? "ready" : "degraded",
+        latencyMs: Date.now() - startedAt,
         service: "dresswell-aidap-cloud",
         aidap: {
           region: Deno.env.get("AIDAP_REGION") ?? "cn-beijing",
           workspaceId,
           branchId,
         },
-        database: { provider: "postgresql", connected: dbReady },
-        auth: { provider: "supabase", ready: authReady },
+        database: {
+          provider: "postgresql",
+          connected: dbReady,
+          readiness: dbSnapshot,
+        },
+        auth: {
+          provider: "supabase",
+          ready: authReady,
+          anonymousEnabled: authAnonymousEnabled,
+          autoconfirm: authAutoconfirm,
+        },
         storage: {
           provider: "supabase",
           ready: bucketsReady,
           buckets: foundBuckets,
+          details: bucketDetails,
         },
-        aiGateway: { ready: aiGatewayReady },
+        aiGateway: {
+          ready: aiGatewayReady,
+          modelsCount: aiModelsCount,
+        },
         upstreamApi: {
           configured: Boolean(upstreamUrl),
           ready: upstreamReady,

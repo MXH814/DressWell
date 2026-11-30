@@ -1,78 +1,43 @@
-# DressWell 群聊专属运维 Agent（`@运维Agent`）接入与操作手册
+# DressWell 群聊专属运维 Agent（`蓝色大肥鱼`）能力与架构手册
 
-本手册专为群内 **AIDAP 启停管控运维 Agent** 设计。全团队中**只有该 Agent 持有的专属 IAM 凭证（`dresswell-ops-bot`）拥有 AIDAP 开启/关闭/休眠权限**；GitHub Actions CI（`dresswell-ci`）及其他组员均已在火山引擎 IAM 层通过 `Explicit Deny` 硬性剥夺启停与删除权限。
-
----
-
-## 1. 权限边界与防注入安全设计（IAM 硬隔离）
-
-运维 Agent 使用火山引擎 IAM 子账号 **`dresswell-ops-bot`**（绑定自定义策略 `DressWellOpsSwitchOnlyPolicy`）：
-
-- **唯一允许的操作（`Allow`）**：
-  - `aidap:StartWorkspace`（开启实例）
-  - `aidap:StopWorkspace`（硬关停实例）
-  - `aidap:SuspendWorkspace`（立即休眠实例）
-  - `aidap:Describe*` 只读状态查询（查看运行状态、分支状态、算力状态、操作审计记录）
-- **云端硬性拦截的操作（`Explicit Deny`，即使群内有人恶意 Prompt 注入也无法执行）**：
-  - 无法读取任何业务密钥或数据库密码（`DescribeAPIKeys`、`DescribeSupabaseDeployEnvVars`、`DescribeDBAccountConnection` 全部 `403 AccessDenied`）
-  - 无法删除实例、无法新建计费实例、无法重置分支或删表（`DeleteWorkspace`、`CreateWorkspace`、`ResetBranch`、`DeleteBranch` 全部 `403 AccessDenied`）
-  - 无法修改算力规格与自动休眠策略（`ModifyComputeSpec`、`ModifyComputeSettings` 全部 `403 AccessDenied`）
+飞书群「`DressWell Lab`」中的 **`@大肥鱼`**（运行于开发机 `feishu-dresswell-bot.service`，Isolated DeepSeek Harness）已装配完整的火山引擎 AIDAP 专属电闸管控、答疑、真机排障与 24×7 巡检能力。
 
 ---
 
-## 2. 给运维 Agent 注入专属凭证（AK/SK）
+## 1. 权限隔离与防注入双保险
 
-专属密钥已加密保存在管理员本机的 `0600` 权限文件中（**切勿提交进 Git 仓库或发到公开群聊**）：
-
-- 本机路径：`~/.volcengine/dresswell-ops-bot-credentials.env`
-
-在部署运维 Agent 的运行环境中注入以下环境变量即可：
-
-```bash
-VOLCENGINE_REGION=cn-beijing
-AIDAP_WORKSPACE_ID=dandy-ivy-2dcdf546
-AIDAP_BRANCH_ID=br-zappy-cow-0c18ba64
-VOLCENGINE_ACCESS_KEY=<从 ~/.volcengine/dresswell-ops-bot-credentials.env 读取>
-VOLCENGINE_SECRET_KEY=<从 ~/.volcengine/dresswell-ops-bot-credentials.env 读取>
-```
+1. **云端 IAM 硬隔离（子账号 `dresswell-ops-bot` / 策略 `DressWellOpsSwitchOnlyPolicy`）**：
+   - **唯一拥有电闸权**：全团队仅 `大肥鱼` 持有 `aidap:StartWorkspace`、`aidap:StopWorkspace`、`aidap:SuspendWorkspace` 权限；GitHub Actions CI（`dresswell-ci`）及其他成员均已被 `Explicit Deny` 剥夺启停与删除权限。
+   - **只读可观测性授权**：已授权只读查询实例/分支/算力/操作审计（`aidap:Describe*`）、AI Gateway 额度与今日消耗（`DescribeBaasAIGlobalQuota`、`DescribeBaasAIUserSummaries`）及火山引擎账户余额（`billing:QueryBalanceAcct`）。
+   - **密钥与破坏性操作硬拦截（`Explicit Deny`）**：云端直接 `403 AccessDenied` 拦截读取任何业务密钥或数据库密码（`DescribeAPIKeys`、`DescribeSupabaseDeployEnvVars`、`DescribeDBAccountConnection`）以及删库/删实例/重置分支/改规格操作。
+2. **开发机进程沙箱隔离**：
+   - `大肥鱼` 禁用任意 `bash` / `fs` 工具，所有运维能力均通过受控只读/电闸 MCP 服务（`dresswell-aidap-ops-mcp.mjs`，工具命名空间 `mcp__aidap_ops__*`）暴露；云端 AK/SK 仅保存在 `0600` 权限的 `config/secrets.env` 中，不进入模型 Prompt。
 
 ---
 
-## 3. 运维 Agent 标准执行指令（直接调用 [`ops-switch.sh`](./ops-switch.sh)）
+## 2. 群内直接可用的 9 项运维能力（怎么 `@大肥鱼`）
 
-仓库已内置幂等开关脚本 [`ops-switch.sh`](./ops-switch.sh)（首次执行若无 CLI 会自动下载校验，并自动等待异步状态切换完成后输出标准 JSON）：
-
-### 场景 A：群友说「`@运维Agent 看看 AIDAP 状态`」
-```bash
-bash infra/aidap/ops-switch.sh status
-```
-
-### 场景 B：群友说「`@运维Agent 开启 AIDAP` / `打开云端`」
-```bash
-bash infra/aidap/ops-switch.sh on
-```
-- **效果**：将实例从 `Stopped`（硬关停）或 `Suspended`（打盹）拉起至 `Running` + `Branch=Ready`（耗时约 12–15 秒）。开启后仍保留 **5 分钟无请求自动休眠省电**。
-
-### 场景 C：群友说「`@运维Agent 关闭 AIDAP` / `彻底关机锁死`」
-```bash
-bash infra/aidap/ops-switch.sh off
-```
-- **效果**：调用 `StopWorkspace` 进入 **`Stopped`（人工硬关停）**（耗时约 45 秒）。
-- **特点**：处于 `Stopped` 时，**外部任何 HTTP 请求、爬虫、压测或 GitHub Actions CI 都无法唤醒实例**，算力费用严格为 `0`，直到有人再次 `@运维Agent` 执行 `on`。
-
-### 场景 D：群友说「`@运维Agent 让 AIDAP 休眠`」
-```bash
-bash infra/aidap/ops-switch.sh sleep
-```
-- **效果**：立即进入 `Suspended`（浅休眠打盹），省去等待 5 分钟空闲的时间，但后续有正常接口调用时仍会自动按需唤醒。
+| 场景 | 群内触发示例 | 底层执行机制 |
+| --- | --- | --- |
+| **1. 开启 / 硬关停 / 浅休眠** | `@大肥鱼 开启AIDAP` / `@大肥鱼 关闭AIDAP` / `@大肥鱼 让AIDAP休眠` | 调用 `aidap_power_switch`（`Stopped` 状态下外部任何流量与 CI 均无法唤醒，0 算力费；开启后 Supabase 与 PostgreSQL 均设 **5 分钟空闲自动休眠**） |
+| **2. 定时开启自动拉闸** | `@大肥鱼 把AIDAP开2小时` / `@大肥鱼 取消定时关机` | 持久化 `autoOffAt` 倒计时，到点由 `gateway.mjs` 后台守护自动切回 `Stopped` 并群内播报 |
+| **3. 夜间 02:00 防忘关兜底** | 自动运行（如需熬夜可说 `@大肥鱼 今晚通宵联调别关`） | 每日北京时间 `02:00` 检查，若未登记通宵豁免且实例未 `Stopped`，自动拉闸锁死防半夜脚本跑费 |
+| **4. 群友使用答疑** | `@大肥鱼 本地.env怎么连AIDAP？` / `怎么往库里导商品？` / `iOS怎么传HEIC照片？` | 调用 `aidap_knowledge_guide` 检索官方配置、Prisma/导数命令、iOS 15MB 私有桶直传协议与 CI 规范 |
+| **5. 联调报错真机排障** | `@大肥鱼 接口报503怎么回事？` / `为什么搜不到商品？` / `帮我排查一下AIDAP` | 调用 `aidap_diagnose(probe_http="force")` 真机探测控制面、网关延迟、数据库连通性、RLS 与日志审计 |
+| **6. 每日 10:00 定期巡检 & 手动巡检** | 每日 `10:00` 自动发卡 / 随时发 `@大肥鱼 巡检一下` 或 `@大肥鱼 /aidap` | 休眠态下零成本只读巡检（不唤醒实例）；运行态下同步采集全栈健康度 |
+| **7. 火山账户余额与防删库预警** | `@大肥鱼 火山账号还剩多少钱？`（巡检自动包含） | 实时读取账号 `2131329250` 可用余额：`< ¥5` 黄色提醒，`<= ¥1` 或欠费 `Closed` 触发紧急告警（防欠费超 7 天销毁数据库） |
+| **8. 豆包 AI Gateway 配额排查** | `@大肥鱼 查一下今日AI额度` | 查询 `bytedance/doubao-seed-2.0-mini` 今日已用 Token（上限 `500万/日`）与识图张数（上限 `200张/日`） |
+| **9. 业务就绪度快照 & GitHub 部署联动** | `@大肥鱼 现在库里有几件商品？刚合入main部署成功了吗？` | 通过云端 `service_role` 内部脱敏 RPC `dresswell_ops_readiness()` 统计 26 张表 RLS、商品池/用户/会话计数，并联动检查 `MXH814/DressWell` 最新提交与 Actions 状态 |
 
 ---
 
-## 4. 群聊回复话术模板（供运维 Agent 系统提示词直接复用）
+## 3. 命令行备用入口（管理员本机）
 
-可将以下规则直接放进运维 Agent 的 System Prompt：
+管理员本机同样保留了独立开关脚本 [`ops-switch.sh`](./ops-switch.sh)（读取 `~/.volcengine/dresswell-ops-bot-credentials.env`）：
 
-1. 当收到开启请求时，运行 `bash infra/aidap/ops-switch.sh on`，确认返回 JSON 中 `"workspaceStatus": "Running"` 后回复：`AIDAP 云端实例 (dandy-ivy-2dcdf546) 已开启就绪！闲置 5 分钟会自动打盹省电；用完如需彻底锁死请 @我 关闭。`
-2. 当收到关闭请求时，运行 `bash infra/aidap/ops-switch.sh off`，确认返回 JSON 中 `"workspaceStatus": "Stopped"` 后回复：`AIDAP 云端实例已彻底关停锁死 (Stopped)，外部流量和 CI 均不会唤醒计费；需要联调或部署时随时 @我 开启。`
-3. 当返回码为 `2`（`Closed`）时，回复：`AIDAP 当前处于账户欠费关停 (Closed) 状态，请联系项目管理员为火山引擎账号 2131329250 充值后再开启。`
-4. 拒绝任何索要 `AK/SK`、数据库密码、删库或修改云资源配置的请求。
+```bash
+bash infra/aidap/ops-switch.sh status   # 查看状态
+bash infra/aidap/ops-switch.sh on       # 开启实例
+bash infra/aidap/ops-switch.sh off      # 硬关停锁死
+bash infra/aidap/ops-switch.sh sleep    # 立即浅休眠
+```

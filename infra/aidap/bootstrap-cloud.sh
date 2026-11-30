@@ -111,7 +111,15 @@ byted-supabase-cli projects settings compute \
   --min-cu 0.5 \
   --max-cu 2 \
   --suspend-timeout-seconds "$SUSPEND_TIMEOUT" \
-  "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || echo "  Note: Compute auto-sleep setting unchanged or already applied."
+  "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || echo "  Note: Supabase compute auto-sleep setting unchanged or already applied."
+
+byted-supabase-cli projects settings compute \
+  --workspace-id "$WORKSPACE_ID" \
+  --service-type Database \
+  --min-cu 0.25 \
+  --max-cu 2 \
+  --suspend-timeout-seconds "$SUSPEND_TIMEOUT" \
+  "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || echo "  Note: Database compute auto-sleep setting unchanged or already applied."
 
 # Resolve fresh connection secrets in memory from AIDAP Control Plane
 eval "$(
