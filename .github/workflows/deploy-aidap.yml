@@ -1,0 +1,89 @@
+name: Deploy to Volcano Engine AIDAP
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-aidap-main
+  cancel-in-progress: false
+
+env:
+  AIDAP_REGION: ${{ vars.AIDAP_REGION || 'cn-beijing' }}
+  AIDAP_WORKSPACE_ID: ${{ vars.AIDAP_WORKSPACE_ID || 'dandy-ivy-2dcdf546' }}
+  AIDAP_BRANCH_ID: ${{ vars.AIDAP_BRANCH_ID || 'br-zappy-cow-0c18ba64' }}
+  AIDAP_VPC_ID: ${{ vars.AIDAP_VPC_ID || 'vpc-btal8a8il4ao5h0b2tgigkvy' }}
+  AIDAP_SUBNET_ID: ${{ vars.AIDAP_SUBNET_ID || 'subnet-btalit2g7nk05h0b2ukv0zec' }}
+  AIDAP_SUSPEND_TIMEOUT_SECONDS: ${{ vars.AIDAP_SUSPEND_TIMEOUT_SECONDS || '600' }}
+  SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+  SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+  PUBLIC_API_BASE_URL: ${{ vars.PUBLIC_API_BASE_URL || vars.SUPABASE_URL }}
+  VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.SUPABASE_URL }}
+  VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+  VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+  AUTH_PROVIDER: ${{ vars.AUTH_PROVIDER || 'supabase' }}
+  AUTH_ALLOW_ANONYMOUS: ${{ vars.AUTH_ALLOW_ANONYMOUS || 'true' }}
+  OBJECT_STORAGE_PROVIDER: ${{ vars.OBJECT_STORAGE_PROVIDER || 'supabase' }}
+  SUPABASE_STORAGE_BUCKET_USER_PHOTOS: ${{ vars.SUPABASE_STORAGE_BUCKET_USER_PHOTOS || 'dresswell-user-photos' }}
+  SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS: ${{ vars.SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS || 'dresswell-catalog-assets' }}
+  VISION_PROVIDER: ${{ vars.VISION_PROVIDER || 'aidap_ai_gateway' }}
+  VISION_MODEL_BASE_URL: ${{ vars.VISION_MODEL_BASE_URL }}
+  VISION_MODEL_NAME: ${{ vars.VISION_MODEL_NAME || 'bytedance/doubao-seed-2.0-mini' }}
+  CHAT_PROVIDER: ${{ vars.CHAT_PROVIDER || 'aidap_ai_gateway' }}
+  CHAT_MODEL_BASE_URL: ${{ vars.CHAT_MODEL_BASE_URL }}
+  CHAT_MODEL_NAME: ${{ vars.CHAT_MODEL_NAME || 'bytedance/doubao-seed-2.0-mini' }}
+  VOLCENGINE_ACCESS_KEY: ${{ secrets.VOLCENGINE_ACCESS_KEY }}
+  VOLCENGINE_SECRET_KEY: ${{ secrets.VOLCENGINE_SECRET_KEY }}
+  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+  DATABASE_URL: ${{ secrets.DATABASE_URL }}
+  DIRECT_URL: ${{ secrets.DIRECT_URL }}
+  POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+  JWT_SECRET: ${{ secrets.JWT_SECRET }}
+  MAINTENANCE_API_TOKEN: ${{ secrets.MAINTENANCE_API_TOKEN }}
+  VISION_MODEL_API_KEY: ${{ secrets.VISION_MODEL_API_KEY }}
+  CHAT_MODEL_API_KEY: ${{ secrets.CHAT_MODEL_API_KEY }}
+  EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+  UPSTREAM_API_BASE_URL: ${{ secrets.UPSTREAM_API_BASE_URL }}
+
+jobs:
+  deploy-aidap:
+    name: Initialize & Deploy DressWell Cloud (AIDAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies & build app artifacts (when app code is present)
+        run: |
+          if [[ -f package-lock.json && -f services/api-server/package.json ]]; then
+            npm ci
+            npm --workspace services/api-server run prisma:generate
+            npm run api:build
+            if [[ -f apps/judge-entry-web/package.json ]]; then
+              npm run web:build
+            fi
+          else
+            echo "Application workspaces not yet merged; running AIDAP Cloud Infrastructure Bootstrap."
+          fi
+
+      - name: Install Volcano Engine & AIDAP CLIs
+        run: |
+          bash infra/aidap/install-volc-clis.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize AIDAP Cloud, Migrations, Storage, Functions & Compute
+        run: bash infra/aidap/bootstrap-cloud.sh
