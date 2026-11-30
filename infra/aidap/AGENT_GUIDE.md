@@ -31,7 +31,7 @@
 3. **NEVER run `byted-supabase-cli pages fast create`**: `pages fast create` **always creates a brand-new billable Supabase workspace**. Always reuse `--workspace-id dandy-ivy-2dcdf546 --branch-id br-zappy-cow-0c18ba64`.
 4. **Respect `MXH814/DressWell` branch protection & `check_docs.py`**:
    - Default branch is **`main`** (not `master`). Direct pushes to `main` are rejected (`GH006`). Always create a feature branch + Pull Request.
-   - Every push/PR runs `.github/scripts/check_docs.py`, which fails if `README.md`, `docs/course.md`, or `docs/research-plan.md` is missing, if any `.md` file is empty, or if any relative Markdown link `[text](./relative/path)` points to a non-existent file.
+   - Every push/PR runs `.github/scripts/check_docs.py`, which fails if `README.md`, `docs/course.md`, or `docs/research-plan.md` is missing, if any `.md` file is empty, or if any relative Markdown link (even inside inline code blocks!) points to a non-existent file. Always verify with `python3 .github/scripts/check_docs.py`.
 5. **Keep RLS enabled on all `public` tables**: Never disable RLS on `public.*` tables; `anon` has access to `/rest/v1/*`. Backend Prisma (`postgres`) and `service_role` bypass RLS automatically.
 
 ---
