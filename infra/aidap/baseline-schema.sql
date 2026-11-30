@@ -47,7 +47,7 @@ CREATE TABLE "ImageAsset" (
 CREATE TABLE "WardrobeItem" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
-    "primaryAssetId" TEXT NOT NULL,
+    "primaryAssetId" TEXT,
     "title" TEXT NOT NULL,
     "category" TEXT NOT NULL,
     "brand" TEXT,
@@ -58,6 +58,7 @@ CREATE TABLE "WardrobeItem" (
     "styleTags" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "sceneTags" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "attributes" JSONB NOT NULL DEFAULT '{}'::jsonb,
+    "notes" TEXT,
     "embeddingProvider" TEXT,
     "embeddingModel" TEXT,
     "embeddingDimension" INTEGER,
@@ -88,7 +89,7 @@ CREATE TABLE "QuerySession" (
 CREATE TABLE "QueryImagePreprocessSnapshot" (
     "id" TEXT NOT NULL,
     "sessionId" TEXT NOT NULL,
-    "assetId" TEXT NOT NULL,
+    "assetId" TEXT,
     "cropAssetId" TEXT,
     "selectedBox" JSONB NOT NULL DEFAULT '{}'::jsonb,
     "detectedBoxes" JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -446,6 +447,7 @@ CREATE INDEX "User_authProvider_authUserId_idx" ON "User"("authProvider", "authU
 CREATE INDEX "User_status_idx" ON "User"("status");
 
 CREATE INDEX "ImageAsset_ownerUserId_createdAt_idx" ON "ImageAsset"("ownerUserId", "createdAt");
+CREATE INDEX "ImageAsset_ownerUserId_deletedAt_createdAt_idx" ON "ImageAsset"("ownerUserId", "deletedAt", "createdAt");
 CREATE INDEX "ImageAsset_bucketGroup_objectKey_idx" ON "ImageAsset"("bucketGroup", "objectKey");
 CREATE INDEX "ImageAsset_assetGroupId_variantType_idx" ON "ImageAsset"("assetGroupId", "variantType");
 CREATE INDEX "ImageAsset_visibility_uploadStatus_idx" ON "ImageAsset"("visibility", "uploadStatus");
@@ -530,13 +532,13 @@ CREATE INDEX "FallbackSnapshot_sessionId_createdAt_idx" ON "FallbackSnapshot"("s
 ALTER TABLE "ImageAsset" ADD CONSTRAINT "ImageAsset_ownerUserId_fkey" FOREIGN KEY ("ownerUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE "WardrobeItem" ADD CONSTRAINT "WardrobeItem_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "WardrobeItem" ADD CONSTRAINT "WardrobeItem_primaryAssetId_fkey" FOREIGN KEY ("primaryAssetId") REFERENCES "ImageAsset"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "WardrobeItem" ADD CONSTRAINT "WardrobeItem_primaryAssetId_fkey" FOREIGN KEY ("primaryAssetId") REFERENCES "ImageAsset"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE "QuerySession" ADD CONSTRAINT "QuerySession_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "ImageAsset"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "QuerySession" ADD CONSTRAINT "QuerySession_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE "QueryImagePreprocessSnapshot" ADD CONSTRAINT "QueryImagePreprocessSnapshot_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "QuerySession"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "QueryImagePreprocessSnapshot" ADD CONSTRAINT "QueryImagePreprocessSnapshot_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "ImageAsset"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "QueryImagePreprocessSnapshot" ADD CONSTRAINT "QueryImagePreprocessSnapshot_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "ImageAsset"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE "ProductProfileSnapshot" ADD CONSTRAINT "ProductProfileSnapshot_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "QuerySession"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 

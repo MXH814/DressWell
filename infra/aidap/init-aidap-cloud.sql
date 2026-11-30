@@ -3,6 +3,37 @@
 -- Target Workspace: dandy-ivy-2dcdf546 (cn-beijing, Branch: main / br-zappy-cow-0c18ba64)
 
 -- ============================================================================
+-- 0. Idempotent Schema Reconciliation (for pre-initialized AIDAP branches)
+-- ============================================================================
+DO $$
+BEGIN
+  IF to_regclass('public."WardrobeItem"') IS NOT NULL THEN
+    ALTER TABLE public."WardrobeItem" ALTER COLUMN "primaryAssetId" DROP NOT NULL;
+    ALTER TABLE public."WardrobeItem" ADD COLUMN IF NOT EXISTS "notes" TEXT;
+    ALTER TABLE public."WardrobeItem" DROP CONSTRAINT IF EXISTS "WardrobeItem_primaryAssetId_fkey";
+    ALTER TABLE public."WardrobeItem"
+      ADD CONSTRAINT "WardrobeItem_primaryAssetId_fkey"
+      FOREIGN KEY ("primaryAssetId") REFERENCES public."ImageAsset"("id")
+      ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+
+  IF to_regclass('public."QueryImagePreprocessSnapshot"') IS NOT NULL THEN
+    ALTER TABLE public."QueryImagePreprocessSnapshot" ALTER COLUMN "assetId" DROP NOT NULL;
+    ALTER TABLE public."QueryImagePreprocessSnapshot" DROP CONSTRAINT IF EXISTS "QueryImagePreprocessSnapshot_assetId_fkey";
+    ALTER TABLE public."QueryImagePreprocessSnapshot"
+      ADD CONSTRAINT "QueryImagePreprocessSnapshot_assetId_fkey"
+      FOREIGN KEY ("assetId") REFERENCES public."ImageAsset"("id")
+      ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+
+  IF to_regclass('public."ImageAsset"') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS "ImageAsset_ownerUserId_deletedAt_createdAt_idx"
+      ON public."ImageAsset"("ownerUserId", "deletedAt", "createdAt");
+  END IF;
+END
+$$;
+
+-- ============================================================================
 -- 1. Private Storage Buckets
 -- ============================================================================
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -10,8 +41,8 @@ VALUES (
   'dresswell-user-photos',
   'dresswell-user-photos',
   false,
-  8388608,
-  ARRAY['image/jpeg', 'image/png', 'image/webp']
+  15728640,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
 )
 ON CONFLICT (id) DO UPDATE
 SET
@@ -24,8 +55,8 @@ VALUES (
   'dresswell-catalog-assets',
   'dresswell-catalog-assets',
   false,
-  10485760,
-  ARRAY['image/jpeg', 'image/png', 'image/webp']
+  15728640,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
 )
 ON CONFLICT (id) DO UPDATE
 SET
@@ -171,7 +202,7 @@ BEGIN
       CREATE POLICY "dresswell_products_read_catalog"
       ON public."Product" FOR SELECT
       TO anon, authenticated
-      USING ("tagStatus" = 'completed')
+      USING ("tagStatus" IN ('verified', 'completed'))
     $pol$;
   END IF;
 END
