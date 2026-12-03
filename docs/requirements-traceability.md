@@ -4,7 +4,11 @@
 
 表中的负责人在 GitHub 上负责需求确认及跟踪。此表记录需求预计交付的增量，开发、测试分工及迭代排期由组长依据团队分工协调。
 
-本表的需求、用例、故事与交付增量已对照 [SRS v1.0 正式附件](https://github.com/MXH814/DressWell/releases/tag/v1.0) 核对。模型列对应第四课的[类图 #45](https://github.com/MXH814/DressWell/blob/5637621e2c8596d5651bc5b260d4a415fe62a01c/models/class-diagram.md#用例对应)、[顺序图 #42](https://github.com/MXH814/DressWell/blob/6faf4757993e72238b2ac05b964a4bf8dcb0e231/models/sequence-diagrams.md)和[状态图 #46](https://github.com/MXH814/DressWell/blob/42d09e1291a2c2146ef8f0cce24d1ce67cca355d/models/state-diagram.md#课堂互查)固定提交。顺序图列的 A/B/C 对应图内阶段，空项表示该图稿无独立对应场景。图稿覆盖范围、待修订点及需求变更影响见[第四课核对记录](week4-requirements-review.md)。
+本表的需求、用例、故事与交付增量已对照 [SRS v1.0 正式附件](https://github.com/MXH814/DressWell/releases/tag/v1.0) 核对。
+
+主要分析类列对应[类图及用例映射](../models/class-diagram.md#用例对应)，其中 UC-07、UC-08 的 `OutfitSlot` 与 UC-02、UC-03、UC-11 的 `GarmentMeasurement` 见[图中互斥约束](../models/class-diagram.md#图中互斥约束)。
+
+顺序图与候选状态图的初次核对使用[顺序图 #42](https://github.com/MXH814/DressWell/blob/6faf4757993e72238b2ac05b964a4bf8dcb0e231/models/sequence-diagrams.md)和[状态图 #46](https://github.com/MXH814/DressWell/blob/42d09e1291a2c2146ef8f0cce24d1ce67cca355d/models/state-diagram.md#课堂互查)的固定提交。顺序图列的 A/B/C 对应图内阶段，空项表示该图稿无独立对应场景。图稿覆盖范围、待修订点及需求变更影响见[第四课核对记录](week4-requirements-review.md)。
 
 | 用户故事 | 需求 | 用例 | 业务主题 | Issue | 需求负责人 | 交付增量 | 主要分析类 | 顺序图 | 候选状态图 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
