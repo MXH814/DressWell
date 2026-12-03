@@ -102,8 +102,8 @@ classDiagram
     ComparisonResult "0..*" --> "0..*" PriceQuote : 有效排序与异常说明
     PriceQuote "1" *-- "0..*" QuoteStatusChange : 状态历史
 
-    note for OutfitSlot "{xor} 恰有一个来源\n自有衣物或待购候选"
-    note for GarmentMeasurement "{xor} 恰有一个归属\n旧衣或商品规格"
+    note for OutfitSlot "{xor} 自有衣物与待购候选恰取其一"
+    note for GarmentMeasurement "{xor} 旧衣与商品规格恰归其一"
 ```
 
 ## 图中互斥约束
