@@ -1,0 +1,19 @@
+stateDiagram-v2
+    direction LR
+    state "待购" as SavedCandidate
+    state "已买待收" as PendingDelivery
+    state "已留用" as Kept
+    state "已退货" as Returned
+    state KeepResult <<choice>>
+    state ReturnResult <<choice>>
+
+    [*] --> SavedCandidate: 本人保存链接或截图（UC-06）
+    SavedCandidate --> PendingDelivery: 本人标记已买待收（UC-12）
+    PendingDelivery --> PendingDelivery: 放弃留用且未登记退货，保留原搭配（UC-13）
+    PendingDelivery --> KeepResult: 确认留用（UC-13）
+    KeepResult --> Kept: [提交成功] 完成入橱和关联
+    KeepResult --> PendingDelivery: [保存失败] 回滚、保留原搭配并提示重试
+    PendingDelivery --> Returned: 入橱前退货登记成功（UC-14 A）
+    Kept --> ReturnResult: 入橱后登记退货（UC-14 B）
+    ReturnResult --> Returned: [提交成功] 同步候选和衣物退货状态
+    ReturnResult --> Kept: [保存失败] 回滚、保留原搭配并提示重试
