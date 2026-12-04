@@ -5,9 +5,16 @@ on:
     branches:
       - main
       - master
-    paths-ignore:
-      - 'docs/**'
-      - 'README.md'
+    paths:
+      - '.github/workflows/deploy-aidap.yml'
+      - 'infra/aidap/**'
+      - '!infra/aidap/**/*.md'
+      - '!infra/aidap/tests/**'
+      - 'supabase/**'
+      - 'services/api-server/**'
+      - 'apps/judge-entry-web/**'
+      - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
 
 permissions:

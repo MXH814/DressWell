@@ -106,13 +106,37 @@ async function proxyToUpstream(
   });
 }
 
+class UserSyncError extends Error {}
+
+async function userStoreRows(
+  url: URL,
+  init: RequestInit,
+): Promise<Array<Record<string, unknown>>> {
+  const response = await fetch(url, init).catch((cause) => {
+    throw new UserSyncError("Business user store request failed", { cause });
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new UserSyncError("Business user store returned HTTP " + response.status);
+  }
+  const rows: unknown = await response.json().catch(() => null);
+  if (!Array.isArray(rows)) {
+    throw new UserSyncError("Business user store returned an invalid response");
+  }
+  return rows;
+}
+
 async function syncUserRow(
   supabaseUrl: string,
   serviceRoleKey: string,
   supaUser: Record<string, unknown>,
   fallbackDisplayName?: string,
 ): Promise<Record<string, unknown>> {
-  const authUserId = String(supaUser.id ?? "");
+  const authUserId = supaUser.id;
+  if (typeof authUserId !== "string" || !authUserId || !supabaseUrl || !serviceRoleKey) {
+    throw new UserSyncError("Business user identity or store configuration is missing");
+  }
+
   const email =
     typeof supaUser.email === "string" && supaUser.email.trim().length > 0
       ? supaUser.email.trim().toLowerCase()
@@ -126,75 +150,59 @@ async function syncUserRow(
     (typeof userMeta.displayName === "string" && userMeta.displayName) ||
     fallbackDisplayName ||
     null;
-  const isAnonymous = Boolean(supaUser.is_anonymous);
 
+  const usersUrl = new URL(supabaseUrl + "/rest/v1/User");
+  const existingUrl = new URL(usersUrl);
+  existingUrl.searchParams.set("authUserId", "eq." + authUserId);
+  existingUrl.searchParams.set("limit", "1");
   const serviceHeaders = {
     apikey: serviceRoleKey,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    Authorization: "Bearer " + serviceRoleKey,
     "Content-Type": "application/json",
-    Prefer: "return=representation",
   };
 
-  const existingRes = await fetch(
-    `${supabaseUrl}/rest/v1/User?authUserId=eq.${encodeURIComponent(authUserId)}&select=*&limit=1`,
-    { headers: serviceHeaders },
-  );
-  const existingRows = existingRes.ok
-    ? ((await existingRes.json()) as Array<Record<string, unknown>>)
-    : [];
-
-  if (existingRows.length > 0) {
-    const row = existingRows[0];
-    return {
-      userId: row.id,
-      authUserId: row.authUserId,
-      email: row.email ?? email,
-      displayName: row.displayName ?? displayName,
-      isAnonymous: Boolean(row.isAnonymous),
-      status: row.status ?? "active",
-    };
+  let [row] = await userStoreRows(existingUrl, { headers: serviceHeaders });
+  if (!row) {
+    usersUrl.searchParams.set("on_conflict", "authUserId");
+    const nowIso = new Date().toISOString();
+    [row] = await userStoreRows(usersUrl, {
+      method: "POST",
+      headers: {
+        ...serviceHeaders,
+        Prefer: "resolution=ignore-duplicates,return=representation",
+      },
+      body: JSON.stringify({
+        id: createId("usr"),
+        authUserId,
+        authProvider: "supabase",
+        email,
+        displayName,
+        isAnonymous: Boolean(supaUser.is_anonymous),
+        status: "active",
+        metadata: {},
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }),
+    });
+    if (!row) {
+      // A simultaneous first login inserted the row. Read its persisted ID.
+      [row] = await userStoreRows(existingUrl, { headers: serviceHeaders });
+    }
   }
-
-  const newUserId = createId("usr");
-  const nowIso = new Date().toISOString();
-  const insertRes = await fetch(`${supabaseUrl}/rest/v1/User`, {
-    method: "POST",
-    headers: serviceHeaders,
-    body: JSON.stringify({
-      id: newUserId,
-      authUserId,
-      authProvider: "supabase",
-      email,
-      displayName,
-      isAnonymous,
-      status: "active",
-      metadata: {},
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    }),
-  });
-  const inserted = insertRes.ok
-    ? ((await insertRes.json()) as Array<Record<string, unknown>>)
-    : [];
-  const row = inserted[0] ?? {
-    id: newUserId,
-    authUserId,
-    email,
-    displayName,
-    isAnonymous,
-    status: "active",
-  };
+  if (typeof row?.id !== "string" || !row.id || row.authUserId !== authUserId) {
+    throw new UserSyncError("Business user store did not return the persisted identity");
+  }
   return {
     userId: row.id,
     authUserId: row.authUserId,
-    email: row.email ?? null,
-    displayName: row.displayName ?? null,
+    email: row.email ?? email,
+    displayName: row.displayName ?? displayName,
     isAnonymous: Boolean(row.isAnonymous),
     status: row.status ?? "active",
   };
 }
 
-Deno.serve(async (req: Request) => {
+async function handleRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: CORS_HEADERS });
   }
@@ -211,7 +219,10 @@ Deno.serve(async (req: Request) => {
     try {
       return await proxyToUpstream(req, upstreamBase, apiPath, url.search);
     } catch (err) {
-      if (apiPath !== "/api/v1/health" && apiPath !== "/api/v1/health/ready") {
+      if (apiPath === "/api/v1/health/ready") {
+        return jsonFail("UPSTREAM_API_UNREACHABLE", "Configured upstream API is not ready", 503);
+      }
+      if (apiPath !== "/api/v1/health") {
         return jsonFail(
           "UPSTREAM_API_UNREACHABLE",
           err instanceof Error ? err.message : "Upstream API request failed",
@@ -256,6 +267,9 @@ Deno.serve(async (req: Request) => {
     const authConfigured = authRes.status === "fulfilled" && authRes.value.ok;
     if (!dbReady) {
       return jsonFail("DATABASE_NOT_READY", "AIDAP PostgreSQL is not ready", 503);
+    }
+    if (!authConfigured) {
+      return jsonFail("AUTH_NOT_READY", "AIDAP Auth is not ready", 503);
     }
     return jsonOk({
       status: "ready",
@@ -463,4 +477,14 @@ Deno.serve(async (req: Request) => {
     503,
     { apiPath },
   );
+}
+
+Deno.serve(async (req: Request) => {
+  try {
+    return await handleRequest(req);
+  } catch (error) {
+    if (!(error instanceof UserSyncError)) throw error;
+    console.error(error.message);
+    return jsonFail("USER_SYNC_FAILED", "Unable to load your user profile. Please try again.", 503);
+  }
 });

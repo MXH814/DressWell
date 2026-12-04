@@ -3,10 +3,11 @@ set -euo pipefail
 
 # DressWell Cloud Initializer & Auto-Deployment Orchestrator for Volcano Engine AIDAP
 # Safe & idempotent: can be executed locally (`bash infra/aidap/bootstrap-cloud.sh`)
-# or automatically in GitHub Actions on every push to `main`.
+# or automatically in GitHub Actions when deployment files change on `main`.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+source "$ROOT_DIR/infra/aidap/readiness.sh"
 
 REGION="${AIDAP_REGION:-cn-beijing}"
 WORKSPACE_ID="${AIDAP_WORKSPACE_ID:-dandy-ivy-2dcdf546}"
@@ -50,10 +51,6 @@ if [[ "$WS_STATUS" == "Closed" ]]; then
       echo "- **Action Required**: Top up Volcano Engine account \`2131329250\` so \`AvailableBalance > 0\`, then re-run workflow or push refactored code."
     } >>"$GITHUB_STEP_SUMMARY"
   fi
-  if [[ ! -f "$ROOT_DIR/services/api-server/package.json" && "${GITHUB_EVENT_NAME:-}" != "workflow_dispatch" ]]; then
-    echo "::warning::AIDAP CLI & IAM credentials verified, but Workspace $WORKSPACE_ID is currently 'Closed' (ArrearsBalance=$ARREARS CNY). Once account 2131329250 is topped up and refactored application code is pushed, full cloud initialization & deployment will execute automatically."
-    exit 0
-  fi
   echo "::error::AIDAP Workspace $WORKSPACE_ID is currently 'Closed' due to account arrears (AvailableBalance=$AVAIL CNY, ArrearsBalance=$ARREARS CNY). Recharge Volcano Engine account 2131329250 so AvailableBalance > 0, then re-run this workflow." >&2
   exit 2
 fi
@@ -79,16 +76,22 @@ fi
 
 for attempt in $(seq 1 36); do
   WS_STATUS="$(ve aidap DescribeWorkspaceDetail --WorkspaceId "$WORKSPACE_ID" "${VE_FLAGS[@]}" --query "Result.Workspace.WorkspaceStatus" --output text)"
-  BR_STATUS="$(byted-supabase-cli branches list --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null | python3 -c "import json,sys; items=json.loads(sys.stdin.read() or '[]'); items=items if isinstance(items,list) else items.get('branches',[]); m=[b for b in items if b.get('BranchId')=='$BRANCH_ID'] or items; print((m[0].get('BranchStatus') or m[0].get('status') or 'Unknown') if m else 'Unknown')" || echo "Unknown")"
+  BR_STATUS="$(
+    byted-supabase-cli branches list --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null \
+      | aidap_branch_status "$BRANCH_ID" || printf 'Unknown\n'
+  )"
   echo "  Attempt $attempt/36 -> Workspace=$WS_STATUS, Branch=$BR_STATUS"
-  if [[ "$WS_STATUS" == "Running" && ( "$BR_STATUS" == "Running" || "$BR_STATUS" == "Ready" || "$BR_STATUS" == "Active" ) ]]; then
+  if aidap_target_ready "$WS_STATUS" "$BR_STATUS"; then
+    break
+  fi
+  if [[ "$BR_STATUS" == "NotFound" || "$attempt" == 36 ]]; then
     break
   fi
   sleep 5
 done
 
-if [[ "$WS_STATUS" != "Running" ]]; then
-  echo "::error::Workspace $WORKSPACE_ID did not reach Running state (last status: $WS_STATUS)." >&2
+if ! aidap_target_ready "$WS_STATUS" "$BR_STATUS"; then
+  echo "::error::AIDAP target not ready (workspace $WORKSPACE_ID: $WS_STATUS, branch $BRANCH_ID: $BR_STATUS)." >&2
   exit 1
 fi
 
@@ -512,19 +515,6 @@ fi
 # ============================================================================
 log "8/8 Running Live End-to-End Readiness Verification..."
 
-HEALTH_URL="${SUPABASE_URL}/functions/v1/aidap-health"
-API_READY_URL="${SUPABASE_URL}/api/v1/health/ready"
-
-HTTP_CODE="$(curl -sS -o /tmp/aidap-health.json -w '%{http_code}' "$HEALTH_URL" || echo "000")"
-echo "  GET $HEALTH_URL -> HTTP $HTTP_CODE"
-cat /tmp/aidap-health.json 2>/dev/null || true
-echo ""
-
-API_CODE="$(curl -sS -o /tmp/aidap-api-ready.json -w '%{http_code}' "$API_READY_URL" || echo "000")"
-echo "  GET $API_READY_URL -> HTTP $API_CODE"
-cat /tmp/aidap-api-ready.json 2>/dev/null || true
-echo ""
-
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
     echo "## DressWell AIDAP Cloud Deployment Summary"
@@ -533,13 +523,10 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "- **Workspace ID**: \`$WORKSPACE_ID\` (\`$WS_STATUS\`, auto-sleep: \`${SUSPEND_TIMEOUT}s\`)"
     echo "- **Branch ID**: \`$BRANCH_ID\` (\`main\`)"
     echo "- **Supabase & Unified API Gateway URL**: \`$SUPABASE_URL\`"
-    echo "- **Edge Health Check**: \`$HEALTH_URL\` -> HTTP \`$HTTP_CODE\`"
-    echo "- **API Readiness (\`/api/v1/health/ready\`)**: \`$API_READY_URL\` -> HTTP \`$API_CODE\`"
   } >>"$GITHUB_STEP_SUMMARY"
 fi
 
-if [[ "$HTTP_CODE" != "200" ]]; then
-  echo "::error::AIDAP end-to-end health check returned HTTP $HTTP_CODE" >&2
+if ! aidap_verify_endpoints "$SUPABASE_URL"; then
   exit 1
 fi
 
