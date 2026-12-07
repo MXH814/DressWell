@@ -18,6 +18,10 @@ class DocumentationLinksTest(unittest.TestCase):
             for name in ("course.md", "research-plan.md", "my report.md"):
                 (root / "docs" / name).write_text("# Document\n", encoding="utf-8")
 
+            dependency = root / "client/node_modules/sample"
+            dependency.mkdir(parents=True)
+            (dependency / "README.md").write_text("[Upstream](missing.md)\n", encoding="utf-8")
+
             for destination in (
                 "docs/course.md",
                 'docs/course.md "Report title"',
