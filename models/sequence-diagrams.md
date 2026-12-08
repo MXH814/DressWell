@@ -25,7 +25,7 @@
 
 ## 图 1：购前试搭、私有图鉴权、保存确认与断网恢复
 
-- **覆盖用例**：`UC-05`（排除不可穿衣物）、`UC-07`（用已有衣物试搭及正常重开）、`UC-08`（只换指定单品）、`UC-20`（保护私人衣物照片）、`UC-21`（访客权限边界）、`UC-22`（断网后恢复已保存搭配及失败判据）
+- [编辑图 1 的 Mermaid 源码](try-on-sequence.mmd) · **覆盖用例**：`UC-05`（排除不可穿衣物）、`UC-07`（用已有衣物试搭及正常重开）、`UC-08`（只换指定单品）、`UC-20`（保护私人衣物照片）、`UC-21`（访客权限边界）、`UC-22`（断网后恢复已保存搭配及失败判据）
 - **关联故事卡**：[#18](https://github.com/MXH814/DressWell/issues/18) · [#20](https://github.com/MXH814/DressWell/issues/20) · [#21](https://github.com/MXH814/DressWell/issues/21) · [#32](https://github.com/MXH814/DressWell/issues/32) · [#33](https://github.com/MXH814/DressWell/issues/33) · [#35](https://github.com/MXH814/DressWell/issues/35)
 
 ```mermaid
@@ -301,7 +301,7 @@ sequenceDiagram
 
 1. **与当前移动端交互原型的一致性**：本稿三幅顺序图已与第 4 课前组内体验的移动端试搭间原型对齐——试搭页围绕「上装／下装／鞋履」切换、单品锁定替换与按需查看尺码对照，底部一键跳转比价；比价页优先呈现目标规格的当前最低到手价，其余有效报价、优惠券开关与已排除报价按需展开，并衔接「登记已买待收 → 留用入橱 / 退货」闭环。
 2. **群内新讨论功能（待按变更流程评估，不越出 SRS v1.0 基线）**：2026-12-03 组内讨论提出后续可补充 **「个人中心（昵称与基础设置）」「身高／体重等身体参数录入」及「基于参数生成 2D 静态人物／卡通上身试穿效果」**。按已发布的 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)，身材档案选码与虚拟试衣当前属于后续延后项，本次第 4 课互查稿严格对齐 SRS v1.0 范围，不擅自扩写基线；后续如需纳入增量开发，将由团队通过 [需求变更入口 #47](https://github.com/MXH814/DressWell/issues/47) 提交变更申请，评审通过后再同步更新 SRS、类图与顺序图。
-3. **课后独立图源交付计划**：按第 4 课评审要求，本轮课堂互查稿先以 Markdown 内嵌 Mermaid 供评审与渲染检查；课后定稿阶段再将三幅图拆分为独立的 `.mmd` 图源文件存入 `models/`，并在 [需求追溯矩阵](../docs/requirements-traceability.md) 中补齐对应场景入口。
+3. **独立图源**：购前试搭与断网恢复的[图 1 源码](try-on-sequence.mmd)已关联到[需求追溯矩阵](../docs/requirements-traceability.md)。图 2 和图 3 的源码仍在本文对应的 Mermaid 块中。
 
 ---
 
