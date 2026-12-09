@@ -8,7 +8,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test Markdown link checks
-        run: python .github/scripts/test_check_docs.py
-      - name: Check tracked documents and local links
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Lint repository Python scripts
+        run: |
+          python -m pip install --disable-pip-version-check ruff==0.15.7
+          python -m ruff check .github/scripts
+      - name: Run repository unit tests
+        run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Check documentation, local links, and Mermaid sources
         run: python .github/scripts/check_docs.py
+      - name: Check AIDAP shell script syntax
+        if: ${{ hashFiles('infra/aidap/*.sh') != '' }}
+        shell: bash
+        run: |
+          for script in infra/aidap/*.sh; do
+            bash -n "$script"
+          done
+      - uses: denoland/setup-deno@v2
+        if: ${{ hashFiles('supabase/functions/*/index.ts') != '' }}
+        with:
+          deno-version: 'v2.5.6'
+      - name: Lint and type-check Supabase Edge Functions
+        if: ${{ hashFiles('supabase/functions/*/index.ts') != '' }}
+        run: |
+          deno lint supabase/functions
+          deno check --all supabase/functions/*/index.ts
