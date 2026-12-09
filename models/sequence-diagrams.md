@@ -215,6 +215,7 @@ sequenceDiagram
 
 - **覆盖用例**：`UC-12`（登记已买待收）、`UC-13`（留用复用原搭配及放弃留用备选）、`UC-14`（路径 A/B 退货保留历史并排除后续推荐）、`UC-16`（保存并回看试穿反馈）
 - **关联故事卡**：[#25](https://github.com/MXH814/DressWell/issues/25) · [#26](https://github.com/MXH814/DressWell/issues/26) · [#27](https://github.com/MXH814/DressWell/issues/27) · [#29](https://github.com/MXH814/DressWell/issues/29)
+- **可编辑图源**：[留用、退货与试穿反馈顺序图](keep-return-sequence.mmd)
 - **范围说明**：本图中的 `UC-15` 仅验证两条退货路径后的可穿单品过滤排除；日常搭配的手填场合与条件、推荐理由及缺项提示由 [SRS](../docs/requirements-srs.md) 与 [类图](class-diagram.md) 中的 `StylingRequest` 承接。
 
 ```mermaid
@@ -307,7 +308,7 @@ sequenceDiagram
 
 1. **与当前移动端交互原型的一致性**：本稿三幅顺序图已与第 4 课前组内体验的移动端试搭间原型对齐——试搭页围绕「上装／下装／鞋履」切换、单品锁定替换与按需查看尺码对照，底部一键跳转比价；比价页优先呈现目标规格的当前最低到手价，其余有效报价、优惠券开关与已排除报价按需展开，并衔接「登记已买待收 → 留用入橱 / 退货」闭环。
 2. **群内新讨论功能（待按变更流程评估，不越出 SRS v1.0 基线）**：2026-12-03 组内讨论提出后续可补充 **「个人中心（昵称与基础设置）」「身高／体重等身体参数录入」及「基于参数生成 2D 静态人物／卡通上身试穿效果」**。按已发布的 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)，身材档案选码与虚拟试衣当前属于后续延后项，本次第 4 课互查稿严格对齐 SRS v1.0 范围，不擅自扩写基线；后续如需纳入增量开发，将由团队通过 [需求变更入口 #47](https://github.com/MXH814/DressWell/issues/47) 提交变更申请，评审通过后再同步更新 SRS、类图与顺序图。
-3. **独立图源**：[图 1 购前试搭与断网恢复](try-on-sequence.mmd)和[图 2 指定规格比价](price-comparison-sequence.mmd)均可从[需求追溯矩阵](../docs/requirements-traceability.md)打开。图 3 的源码见本文对应的 Mermaid 块。
+3. **独立图源**：[图 1 购前试搭与断网恢复](try-on-sequence.mmd)、[图 2 指定规格比价](price-comparison-sequence.mmd)、[图 3 留用、退货与试穿反馈](keep-return-sequence.mmd)。各用例对应的图号与阶段见[需求追溯矩阵](../docs/requirements-traceability.md)。
 
 ---
 
