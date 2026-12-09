@@ -1,0 +1,70 @@
+name: AIDAP regression checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/check-aidap.yml'
+      - '.github/workflows/deploy-aidap.yml'
+      - 'infra/aidap/**'
+      - 'supabase/**'
+
+permissions:
+  contents: read
+
+jobs:
+  aidap-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify bootstrap readiness gates
+        run: |
+          bash -n infra/aidap/bootstrap-cloud.sh
+          bash -n infra/aidap/readiness.sh
+          python3 infra/aidap/tests/test-readiness.py
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.99.0'
+
+      - name: Verify login against disposable Supabase
+        run: |
+          deno check supabase/functions/api-proxy/index.ts
+          scratch="$(mktemp -d)"
+          proxy_pid=
+          cleanup() {
+            if [[ -n "$proxy_pid" ]]; then
+              kill "$proxy_pid" 2>/dev/null || true
+              wait "$proxy_pid" 2>/dev/null || true
+            fi
+            supabase stop --workdir "$scratch" --no-backup >/dev/null 2>&1 || true
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "$scratch/supabase/migrations"
+          sed 's/^project_id = .*/project_id = "dresswell-aidap-ci"/' supabase/config.toml \
+            >"$scratch/supabase/config.toml"
+          cp infra/aidap/baseline-schema.sql "$scratch/supabase/migrations/20261130000000_baseline.sql"
+          supabase start --workdir "$scratch" \
+            -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
+            >/dev/null
+          supabase status --workdir "$scratch" -o env >"$scratch/supabase.env"
+          source "$scratch/supabase.env"
+          export SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+
+          deno run --allow-env --allow-net supabase/functions/api-proxy/index.ts \
+            >"$scratch/proxy.log" 2>&1 &
+          proxy_pid=$!
+          if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
+            --retry-delay 1 http://127.0.0.1:8000/api/v1/health/ready >/dev/null ||
+            ! python3 infra/aidap/tests/check-user-sync.py; then
+            cat "$scratch/proxy.log"
+            exit 1
+          fi

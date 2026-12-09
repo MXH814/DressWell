@@ -1,0 +1,22 @@
+project_id = "dandy-ivy-2dcdf546"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[auth]
+enabled = true
+enable_signup = true
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+
+[functions.aidap-health]
+verify_jwt = false
+
+[functions.api-proxy]
+verify_jwt = false
