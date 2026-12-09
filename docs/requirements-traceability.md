@@ -16,10 +16,10 @@
 | US-02 | FR-02 | UC-02 | 用旧衣对照尺码 | [#15](https://github.com/MXH814/DressWell/issues/15) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
 | US-03 | FR-03 | UC-03 | 识别无法比较的尺寸 | [#16](https://github.com/MXH814/DressWell/issues/16) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
 | US-04 | FR-04 | UC-04 | 登记衣物 | [#17](https://github.com/MXH814/DressWell/issues/17) | 胡知鱼（@Chloeee-fish） | v0.1 | `User`、`WardrobeItem`、`ImageAsset` | — | — |
-| US-05 | FR-05 | UC-05 | 排除不可穿衣物 | [#18](https://github.com/MXH814/DressWell/issues/18) | 胡知鱼（@Chloeee-fish） | v0.1 | `WardrobeItem`、`OutfitSlot` | 图 1 A/B | — |
+| US-05 | FR-05 | UC-05 | 排除不可穿衣物 | [#18](https://github.com/MXH814/DressWell/issues/18) | 胡知鱼（@Chloeee-fish） | v0.1 | `WardrobeItem`、`OutfitSlot` | [图 1 A/B](../models/try-on-sequence.mmd) | — |
 | US-06 | FR-06 | UC-06 | 保存待购候选 | [#19](https://github.com/MXH814/DressWell/issues/19) | 胡知鱼（@Chloeee-fish） | v0.2 | `PurchaseCandidate`、`ImageAsset` | — | 建立待购 |
-| US-07 | FR-07 | UC-07 | 用已有衣物试搭 | [#20](https://github.com/MXH814/DressWell/issues/20) | 胡知鱼（@Chloeee-fish） | v0.2 | `PurchaseCandidate`、`Outfit`、`OutfitSlot`、`WardrobeItem` | 图 1 A–C | — |
-| US-08 | FR-08 | UC-08 | 只换指定单品 | [#21](https://github.com/MXH814/DressWell/issues/21) | 胡知鱼（@Chloeee-fish） | v0.1 | `Outfit`、`OutfitSlot`、`WardrobeItem` | 图 1 B | — |
+| US-07 | FR-07 | UC-07 | 用已有衣物试搭 | [#20](https://github.com/MXH814/DressWell/issues/20) | 胡知鱼（@Chloeee-fish） | v0.2 | `PurchaseCandidate`、`Outfit`、`OutfitSlot`、`WardrobeItem` | [图 1 A–C](../models/try-on-sequence.mmd) | — |
+| US-08 | FR-08 | UC-08 | 只换指定单品 | [#21](https://github.com/MXH814/DressWell/issues/21) | 胡知鱼（@Chloeee-fish） | v0.1 | `Outfit`、`OutfitSlot`、`WardrobeItem` | [图 1 B](../models/try-on-sequence.mmd) | — |
 | US-09 | FR-09 | UC-09 | 按款号找同款 | [#22](https://github.com/MXH814/DressWell/issues/22) | 胡知鱼（@Chloeee-fish） | v0.2 | `Product`、`ProductVariant` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
 | US-10 | FR-10 | UC-10 | 识别过期与待核实报价 | [#23](https://github.com/MXH814/DressWell/issues/23) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`ComparisonResult` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
 | US-11 | FR-11 | UC-11 | 提示实际试穿核对 | [#24](https://github.com/MXH814/DressWell/issues/24) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
@@ -30,8 +30,8 @@
 | US-16 | FR-16 | UC-16 | 保存试穿反馈 | [#29](https://github.com/MXH814/DressWell/issues/29) | 胡知鱼（@Chloeee-fish） | v0.3 | `TryOnFeedback`、`Outfit`、`OutfitSlot` | 图 3 C | — |
 | US-17 | FR-17 | UC-17 | 维护失效报价 | [#30](https://github.com/MXH814/DressWell/issues/30) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`QuoteStatusChange` | [图 2 B](../models/price-comparison-sequence.mmd) | — |
 | US-19 | NFR-01 | UC-19 | 核对查价响应时间 | [#31](https://github.com/MXH814/DressWell/issues/31) | 胡知鱼（@Chloeee-fish） | v0.2 | `ProductVariant`、`PriceQuote`、`ComparisonResult` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
-| US-20 | NFR-02 | UC-20 | 保护私人衣物照片 | [#32](https://github.com/MXH814/DressWell/issues/32) | 胡知鱼（@Chloeee-fish） | v0.1 | `User`、`ImageAsset` | 图 1 鉴权 | — |
-| US-21 | FR-19 | UC-21 | 访客查看公开示例 | [#33](https://github.com/MXH814/DressWell/issues/33) | 胡知鱼（@Chloeee-fish） | v0.1 | `PublicExample`、`User`、`ImageAsset` | 图 1 访客 | — |
-| US-22 | NFR-03 | UC-22 | 中断后恢复已保存搭配 | [#35](https://github.com/MXH814/DressWell/issues/35) | 胡知鱼（@Chloeee-fish） | v0.2 | `Outfit`、`OutfitSlot`、`PurchaseCandidate` | 图 1 C | — |
+| US-20 | NFR-02 | UC-20 | 保护私人衣物照片 | [#32](https://github.com/MXH814/DressWell/issues/32) | 胡知鱼（@Chloeee-fish） | v0.1 | `User`、`ImageAsset` | [图 1 鉴权](../models/try-on-sequence.mmd) | — |
+| US-21 | FR-19 | UC-21 | 访客查看公开示例 | [#33](https://github.com/MXH814/DressWell/issues/33) | 胡知鱼（@Chloeee-fish） | v0.1 | `PublicExample`、`User`、`ImageAsset` | [图 1 访客](../models/try-on-sequence.mmd) | — |
+| US-22 | NFR-03 | UC-22 | 中断后恢复已保存搭配 | [#35](https://github.com/MXH814/DressWell/issues/35) | 胡知鱼（@Chloeee-fish） | v0.2 | `Outfit`、`OutfitSlot`、`PurchaseCandidate` | [图 1 C](../models/try-on-sequence.mmd) | — |
 
 US-03 补充 US-02 缺少可比尺寸时的处理。US-18／FR-18／UC-18 为定时报价复核提醒，保留编号供后续验证，不计入本期基线。
