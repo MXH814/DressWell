@@ -140,6 +140,7 @@ sequenceDiagram
 
 - **覆盖用例**：`UC-01`（指定规格跨平台比价、待核实展示与降级）、`UC-09`（按款号找同款）、`UC-10`（识别过期与待核实报价）、`UC-17`（数据维护者撤下失效报价及权限边界）、`UC-19`（查价响应时间与 10 秒超时判据）
 - **关联故事卡**：[#14](https://github.com/MXH814/DressWell/issues/14) · [#22](https://github.com/MXH814/DressWell/issues/22) · [#23](https://github.com/MXH814/DressWell/issues/23) · [#30](https://github.com/MXH814/DressWell/issues/30) · [#31](https://github.com/MXH814/DressWell/issues/31)
+- **可编辑图源**：[指定规格比价顺序图](price-comparison-sequence.mmd)
 
 ```mermaid
 sequenceDiagram
@@ -175,7 +176,7 @@ sequenceDiagram
 
         alt 有效报价覆盖 >=2 个不同平台 (跨平台通过)
             PS-->>App: 返回跨平台有序列表 (如平台 B 159 元 -> 平台 A 167 元)、来源/核验时间及异常/待核实分区
-            App-->>U: 标为「跨平台比较」，优先突出当前最低到手价并完整呈现有效排序与来源 (UC-19 计时终点)；其余报价及已失效/待核实项（含可核实标价与具体待确认项）按分区或折叠展示
+            App-->>U: 标为「跨平台比较」，优先突出当前最低到手价并完整呈现有效排序与来源 (UC-19 计时终点)；已失效及待核实项另列，可折叠查看可核实标价与具体待确认项
         else 仅 1 个平台有有效报价 (含同平台多店)
             PS-->>App: 返回单平台有效列表 + 降级标记 (同平台多店标为「平台内比价」) + 异常/待核实项
             App-->>U: 展示该平台最低及有效报价、来源与待确认项，并提示「仅一个平台有有效报价，暂无跨平台比较」(UC-19 计时终点)
