@@ -235,14 +235,13 @@ sequenceDiagram
     alt 决定留用：确认留用并复用买前资料与搭配 (UC-13)
         U->>App: 点击「确认留用」
         App->>CS: 提交留用指令 (candidateId)
-        CS->>WS: 复用原图片、已核实款号和色码，登记可穿的 WardrobeItem
-        alt 入橱登记或候选状态绑定保存失败
-            WS-->>CS: 返回保存失败 (或状态更新失败)
-            CS-->>App: 保留原 pending_delivery 状态与原搭配，不产生半成品记录
-            App-->>U: 提示留用保存失败，可重试
-        else 入橱、候选状态与关联均保存成功
-            WS-->>CS: 返回关联的衣橱单品标识
-            CS->>CS: 候选置为 kept 并绑定衣橱单品，保留原 candidateId
+        CS->>CS: 开启留用事务
+        CS->>WS: 在事务内复用原图片和已核实规格，登记可穿的 WardrobeItem
+        WS-->>CS: 返回新单品标识或写入失败
+        opt 单品写入成功
+            CS->>CS: 候选置为 kept 并关联衣橱单品，保留原 candidateId 后提交
+        end
+        alt 留用事务提交成功
             CS-->>App: 返回留用成功
             U->>App: 打开原搭配
             App->>WS: 按原 outfitId 读取整套搭配
@@ -250,14 +249,17 @@ sequenceDiagram
             CS-->>WS: 返回关联和原规格
             WS-->>App: 返回原搭配、同一图片及规格
             App-->>U: 展示原搭配及整套单品，无需重新录入
+        else 写入或提交失败
+            CS->>CS: 确认回滚，保留原 pending_delivery 和原搭配
+            CS-->>App: 回滚完成后返回留用失败
+            App-->>U: 提示留用保存失败，可重试
         end
     else 放弃留用且未登记退货 (UC-13 备选)
         U->>App: 试穿后暂不留用，取消确认或返回
-        App->>CS: 保持原状态 pending_delivery，不新增衣橱单品
-        CS-->>App: 确认原状态、原搭配与未入橱资格均不变
+        Note over App,CS: 取消时无留用或退货请求，保留候选、未入橱资格与原搭配
         App-->>U: 仍显示「已买待收」，候选不进入可穿推荐池
     else 路径 A：已买待收试穿后直接退货 (UC-14 路径 A)
-        U->>App: 点击「办理退货」
+        U->>App: 点击「登记退货」
         App->>CS: 已买待收的候选转为 returned，不新增衣橱单品
         CS-->>App: 退货状态已记录并保留历史
         App-->>U: 展示已退货状态
@@ -271,19 +273,22 @@ sequenceDiagram
     opt 路径 B：确认留用入橱后决定退货 (UC-14 路径 B)
         U->>App: 在衣橱详情中点击「登记退货」
         App->>CS: 登记留用后的退货，核对本人候选及关联单品
-        CS->>WS: 将关联衣橱单品的可穿状态置为「已退货」
-        alt 关联衣橱单品或候选退货状态任一处保存失败
-            WS-->>CS: 返回保存失败
-            CS-->>App: 保持原 kept 状态、原衣橱状态与原搭配一致
-            App-->>U: 提示退货登记失败，可重试
-        else 两处均保存为已退货
-            WS-->>CS: 确认关联衣橱单品已停用
-            CS->>CS: 同步候选状态为 returned，保留历史关联
-            CS-->>App: 退货登记成功
+        CS->>CS: 开启退货事务
+        CS->>WS: 在事务内将关联单品的 wearability 标为「已退货」
+        WS-->>CS: 返回衣橱状态写入结果
+        opt 衣橱状态写入成功
+            CS->>CS: 候选置为 returned，保留历史关联后提交
+        end
+        alt 退货事务提交成功
+            CS-->>App: 返回退货登记成功
             U->>App: 请求按场合生成日常搭配 (UC-15)
             App->>WS: 查询可穿单品生成方案
             WS-->>App: 返回由当前可穿衣物组成的搭配，退货单品被排除
             App-->>U: 展示可穿搭配方案
+        else 写入或提交失败
+            CS->>CS: 确认回滚，保留原 kept、衣橱状态、关联及原搭配
+            CS-->>App: 回滚完成后返回退货登记失败
+            App-->>U: 提示退货登记失败，可重试
         end
     end
 
