@@ -68,11 +68,8 @@ if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; the
     --secret-key "$VOLCENGINE_SECRET_KEY" >/dev/null
   ve configure profile --profile "$PROFILE_NAME" >/dev/null 2>&1 || true
 
-  byted-supabase-cli configure set \
-    --profile "$PROFILE_NAME" \
-    --access-key "$VOLCENGINE_ACCESS_KEY" \
-    --secret-key "$VOLCENGINE_SECRET_KEY" \
-    --region "$REGION" >/dev/null
+  # ve and byted-supabase-cli share the Volcengine profile on CI runners.
+  byted-supabase-cli configure get --profile "$PROFILE_NAME" >/dev/null
 
   VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" >/dev/null 2>&1 || true
   echo "[install-volc-clis] Configured CLI profile '$PROFILE_NAME' in region '$REGION'."
