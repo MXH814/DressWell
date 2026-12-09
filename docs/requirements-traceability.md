@@ -23,9 +23,9 @@
 | US-09 | FR-09 | UC-09 | 按款号找同款 | [#22](https://github.com/MXH814/DressWell/issues/22) | 胡知鱼（@Chloeee-fish） | v0.2 | `Product`、`ProductVariant` | 图 2 A | — |
 | US-10 | FR-10 | UC-10 | 识别过期与待核实报价 | [#23](https://github.com/MXH814/DressWell/issues/23) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`ComparisonResult` | 图 2 A | — |
 | US-11 | FR-11 | UC-11 | 提示实际试穿核对 | [#24](https://github.com/MXH814/DressWell/issues/24) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
-| US-12 | FR-12 | UC-12 | 登记已买待收 | [#25](https://github.com/MXH814/DressWell/issues/25) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`Outfit` | 图 3 A | 待购 → 已买待收 |
-| US-13 | FR-13 | UC-13 | 留用后复用原搭配 | [#26](https://github.com/MXH814/DressWell/issues/26) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`WardrobeItem`、`Outfit`、`OutfitSlot` | 图 3 B | 已买待收 → 已留用 |
-| US-14 | FR-14 | UC-14 | 记录退货并排除推荐 | [#27](https://github.com/MXH814/DressWell/issues/27) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`WardrobeItem`、`Outfit` | 图 3 B/C | 已买待收／已留用 → 已退货 |
+| US-12 | FR-12 | UC-12 | 登记已买待收 | [#25](https://github.com/MXH814/DressWell/issues/25) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`Outfit` | 图 3 A | [待购 → 已买待收](../models/state-diagram.md#uc-12) |
+| US-13 | FR-13 | UC-13 | 留用后复用原搭配 | [#26](https://github.com/MXH814/DressWell/issues/26) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`WardrobeItem`、`Outfit`、`OutfitSlot` | 图 3 B | [已买待收 → 已留用（含放弃和失败）](../models/state-diagram.md#uc-13) |
+| US-14 | FR-14 | UC-14 | 记录退货并排除推荐 | [#27](https://github.com/MXH814/DressWell/issues/27) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`WardrobeItem`、`Outfit` | 图 3 B/C | [已买待收／已留用 → 已退货（含路径 B 失败）](../models/state-diagram.md#uc-14) |
 | US-15 | FR-15 | UC-15 | 按场合及手填条件搭配 | [#28](https://github.com/MXH814/DressWell/issues/28) | 胡知鱼（@Chloeee-fish） | v0.1 | `StylingRequest`、`WardrobeItem`、`Outfit` | 图 3 C（仅退货后过滤） | — |
 | US-16 | FR-16 | UC-16 | 保存试穿反馈 | [#29](https://github.com/MXH814/DressWell/issues/29) | 胡知鱼（@Chloeee-fish） | v0.3 | `TryOnFeedback`、`Outfit`、`OutfitSlot` | 图 3 C | — |
 | US-17 | FR-17 | UC-17 | 维护失效报价 | [#30](https://github.com/MXH814/DressWell/issues/30) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`QuoteStatusChange` | 图 2 B | — |
