@@ -1,29 +1,61 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
 
 test.beforeEach(async ({page}) => { await page.goto('/'); });
 
+async function captureOutfit(page: Page, name: string) {
+  const model = page.getByRole('img', { name: /无脸人台/ });
+  const modelBox = await model.boundingBox();
+  const shoeBox = await model.locator('[data-slot="shoes"]').boundingBox();
+  if (!modelBox || !shoeBox) throw new Error('Mannequin or shoes are hidden');
+
+  const path = test.info().outputPath(name + '.png');
+  const screenshot = await page.screenshot({ path, animations: 'disabled', scale: 'css' });
+  const pixels = PNG.sync.read(screenshot);
+  const left = Math.ceil(modelBox.x);
+  const width = Math.floor(modelBox.x + modelBox.width) - left;
+
+  function rows(top: number, bottom: number) {
+    const region = new PNG({ width, height: bottom - top });
+    PNG.bitblt(pixels, region, left, top, width, region.height, 0, 0);
+    return region;
+  }
+
+  // The trousers overlap the shoes. Treat their shared hemline as part of the feet.
+  return {
+    modelBox,
+    locked: rows(Math.ceil(modelBox.y), Math.floor(shoeBox.y)),
+    feet: rows(Math.floor(shoeBox.y), Math.floor(modelBox.y + modelBox.height)),
+  };
+}
+
 test('swap changes the visible shoes and preserves the locked garment layers', async ({ page }) => {
   const model = page.getByRole('img', { name: /无脸人台/ });
-  const top = model.locator('[data-slot="top"]');
-  const trousers = model.locator('[data-slot="trousers"]');
-  const imageOf = async (slot: typeof top) => {
-    const bounds = await slot.boundingBox();
-    if (!bounds) throw new Error('Garment is not visible');
-    return page.screenshot({ clip: bounds });
-  };
-  const topBefore = await imageOf(top);
-  // The pant hems overlap the shoes. Check the locked jeans image separately from the feet.
-  const jeansSource = await trousers.getAttribute('href');
-  const before = await model.screenshot();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(Array.from(document.querySelectorAll<SVGImageElement>('.mannequin image'), layer => {
+      const image = new Image();
+      image.src = layer.href.baseVal;
+      return image.decode();
+    }));
+  });
+  const before = await captureOutfit(page, 'before-swap');
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: /只换鞋/ }).click();
   await expect(model).toHaveAccessibleName(/雾灰运动鞋/);
-  await expect(model.locator('[data-slot="shoes"]')).toHaveAttribute('data-id','sneakers');
-  await expect(top).toHaveAttribute('data-id','shirt');
-  await expect(trousers).toHaveAttribute('data-id','jeans');
-  expect(await trousers.getAttribute('href')).toBe(jeansSource);
-  expect((await imageOf(top)).equals(topBefore)).toBe(true);
-  expect((await model.screenshot()).equals(before)).toBe(false);
+  await expect(model.locator('[data-slot="shoes"]')).toHaveAttribute('data-id', 'sneakers');
+  await expect(model.locator('[data-slot="top"]')).toHaveAttribute('data-id', 'shirt');
+  await expect(model.locator('[data-slot="trousers"]')).toHaveAttribute('data-id', 'jeans');
+  const after = await captureOutfit(page, 'after-swap');
+  expect(after.modelBox).toEqual(before.modelBox);
+  function changedPixels(a: PNG, b: PNG) {
+    expect([b.width, b.height]).toEqual([a.width, a.height]);
+    return pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0.05 });
+  }
+
+  expect(changedPixels(before.locked, after.locked), 'Locked garments must look the same').toBe(0);
+  expect(changedPixels(before.feet, after.feet), 'Swapping shoes must visibly change the feet').toBeGreaterThan(50);
 });
 
 for (const status of ['暂不可穿', '已退货']) {
