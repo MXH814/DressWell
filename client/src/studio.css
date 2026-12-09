@@ -50,3 +50,17 @@ dialog::backdrop { background: #302e2755; }
   .scene { grid-column: 1; grid-row: 1 / 5; }
   .heading, .locked, .selection, .feedback { grid-column: 2; }
 }
+.personal { min-height: 0; overflow: auto; padding: 15px 0; }
+.personal form, .personal label { display: grid; gap: 6px; }
+.personal form { margin-top: 18px; gap: 14px; }
+.personal input { width: 100%; padding: 9px; border: 1px solid #cbc9c0; background: #fff; border-radius: 4px; font: inherit; }
+.personal .feedback { margin-top: 8px; }
+.garments { padding: 0; margin: 12px 0; list-style: none; }
+.garments li { display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 1px solid #dedbd2; padding: 5px 0; }
+.garments li div { flex: 1; overflow-wrap: anywhere; }
+.garments strong { display: block; }
+.personal :disabled { opacity: .6; }
+.personal.connected { display: grid; grid-template-rows: auto minmax(90px, 1fr) auto auto auto; gap: 5px; }
+.connected .garments { margin: 0; max-height: 115px; overflow: auto; }
+.connected .garments li { min-height: 30px; font-size: 13px; }
+.connected .garments strong { display: inline; margin-left: 8px; }
