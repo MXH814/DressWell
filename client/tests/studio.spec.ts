@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
@@ -10,9 +11,20 @@ async function captureOutfit(page: Page, name: string) {
   const shoeBox = await model.locator('[data-slot="shoes"]').boundingBox();
   if (!modelBox || !shoeBox) throw new Error('Mannequin or shoes are hidden');
 
-  const path = test.info().outputPath(name + '.png');
-  const screenshot = await page.screenshot({ path, animations: 'disabled', scale: 'css' });
-  const pixels = PNG.sync.read(screenshot);
+  // Decoding the source file can finish before Chrome paints the final SVG image.
+  // Sample this state until consecutive visible frames agree, before comparing the swap.
+  const capture = () => page.screenshot({ animations: 'disabled', scale: 'css' });
+  let screenshot = await capture();
+  let pixels = PNG.sync.read(screenshot);
+  let matchingFrames = 0;
+  await expect.poll(async () => {
+    screenshot = await capture();
+    const next = PNG.sync.read(screenshot);
+    matchingFrames = next.data.equals(pixels.data) ? matchingFrames + 1 : 0;
+    pixels = next;
+    return matchingFrames;
+  }, { timeout: 5000, intervals: [100, 150, 250], message: name + ' did not settle' }).toBe(3);
+  await writeFile(test.info().outputPath(name + '.png'), screenshot);
   const left = Math.ceil(modelBox.x);
   const width = Math.floor(modelBox.x + modelBox.width) - left;
 

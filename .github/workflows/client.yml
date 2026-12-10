@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build and run mobile viewport tests in Chrome
-        run: npm run test:ui
+        run: npm run test:ui -- --repeat-each=3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
