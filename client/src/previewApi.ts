@@ -77,14 +77,20 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
     throw new Error('搭配数据不完整，请重试。');
   }
   if (!current) return data;
-  if (data.missing.some(m => m.position === 'shoes')) return { slots: current, missing: data.missing };
-
-  const shoe = data.slots.find(s => s.position === 'shoes');
-  const original = current.find(s => s.position === 'shoes');
-  if (!shoe || !original || shoe.availability !== 'wearable' || shoe.locked || sameSource(shoe.source, original.source) ||
-      data.slots.length !== current.length || current.some(slot => slot.position !== 'shoes' &&
-        !data.slots.some(s => s.position === slot.position && s.locked && sameSource(slot.source, s.source)))) {
-    throw new Error('换鞋结果与当前搭配不符，已保留原搭配。');
-  }
-  return { slots: current.map(s => s.position === 'shoes' ? shoe : s), missing: data.missing };
+  const missingShoes = data.missing.some(m => m.position === 'shoes');
+  const returned = new Map(data.slots.map(slot => [slot.position, slot]));
+  const mismatch = () => new Error('换鞋结果与当前搭配不符，已保留原搭配。');
+  if (returned.size !== current.length) throw mismatch();
+  const slots = current.map(slot => {
+    const next = returned.get(slot.position);
+    if (!next) throw mismatch();
+    const unchanged = sameSource(slot.source, next.source);
+    if (slot.position === 'shoes' && !missingShoes) {
+      if (next.availability !== 'wearable' || next.locked || unchanged) throw mismatch();
+      return next;
+    }
+    if (!unchanged || (slot.position !== 'shoes' && !next.locked)) throw mismatch();
+    return { ...slot, image: next.image };
+  });
+  return { slots, missing: data.missing };
 }

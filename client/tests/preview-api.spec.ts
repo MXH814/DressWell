@@ -20,9 +20,10 @@ const fail = (route: Route, status: number, code: string) => route.fulfill({
   status, json: { success: false, requestId: 'test', data: null, error: { code, message: code } },
 });
 
-async function connect(page: Page, swap: (route: Route) => Promise<void>) {
+async function connect(page: Page, swap: (route: Route) => Promise<void>, initial = original) {
   await page.route('https://images.example.test/**', route => {
     expect(route.request().headers().authorization).toBeUndefined();
+    if (route.request().url().endsWith('?signature=expired')) return route.fulfill({ status: 403, body: '' });
     return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="gray"/></svg>' });
   });
   await page.route('**/api/v1/auth/login', route => ok(route, { accessToken: 'test-access', refreshToken: 'test-refresh' }));
@@ -33,7 +34,7 @@ async function connect(page: Page, swap: (route: Route) => Promise<void>) {
     if (body.replacePosition) return swap(route);
     expect(req.headers().authorization).toBe('Bearer test-access');
     expect(body).toEqual({ occasion: '日常', manualConditions: [] });
-    return result(route);
+    return result(route, initial);
   });
   await page.goto('/');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
@@ -100,3 +101,26 @@ test('renews an expired session and retries the same preview once', async ({ pag
   await expect(page.getByRole('status')).toContainText('已换上帆布鞋');
   expect(attempts).toBe(2);
 });
+
+for (const missingShoes of [false, true]) {
+  test('refreshes the locked item image with ' + (missingShoes ? 'no replacement' : 'new shoes'), async ({ page }) => {
+    const top = original[0];
+    const signedTop = (signature: string) => ({
+      ...top, image: { ...top.image, signedUrl: top.image.signedUrl + '?signature=' + signature },
+    });
+    const expired = signedTop('expired');
+    const fresh = signedTop('fresh');
+    const oldImage = page.waitForResponse(expired.image.signedUrl);
+    await connect(page, route => result(route,
+      [fresh, original[1], missingShoes ? original[2] : alternate],
+      missingShoes ? [{ position: 'shoes', reason: '没有替代鞋' }] : [],
+    ), [expired, ...original.slice(1)]);
+    expect((await oldImage).status()).toBe(403);
+    const form = page.getByRole('img', { name: /无脸人台/ });
+    const newImage = page.waitForResponse(fresh.image.signedUrl);
+    await page.getByRole('button', { name: '只换鞋' }).click();
+    expect((await newImage).status()).toBe(200);
+    await expect(form).toHaveAccessibleName('无脸人台，白衬衫、灰裤子、' + (missingShoes ? '第一双鞋' : '帆布鞋'));
+    await expect(form.locator('[data-slot="top"] image')).toHaveAttribute('href', fresh.image.signedUrl);
+  });
+}
