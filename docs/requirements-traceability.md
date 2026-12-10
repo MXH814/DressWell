@@ -12,7 +12,7 @@
 
 | 用户故事 | 需求 | 用例 | 业务主题 | Issue | 需求负责人 | 交付增量 | 主要分析类 | 顺序图 | 候选状态图 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| US-01 | FR-01 | UC-01 | 指定规格跨平台比价与降级 | [#14](https://github.com/MXH814/DressWell/issues/14) | 胡知鱼（@Chloeee-fish） | v0.2 必做 | `ProductVariant`、`PriceQuote`、`ComparisonResult` | 图 2 A | — |
+| US-01 | FR-01 | UC-01 | 指定规格跨平台比价与降级 | [#14](https://github.com/MXH814/DressWell/issues/14) | 胡知鱼（@Chloeee-fish） | v0.2 必做 | `ProductVariant`、`PriceQuote`、`ComparisonResult` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
 | US-02 | FR-02 | UC-02 | 用旧衣对照尺码 | [#15](https://github.com/MXH814/DressWell/issues/15) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
 | US-03 | FR-03 | UC-03 | 识别无法比较的尺寸 | [#16](https://github.com/MXH814/DressWell/issues/16) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
 | US-04 | FR-04 | UC-04 | 登记衣物 | [#17](https://github.com/MXH814/DressWell/issues/17) | 胡知鱼（@Chloeee-fish） | v0.1 | `User`、`WardrobeItem`、`ImageAsset` | — | — |
@@ -20,16 +20,16 @@
 | US-06 | FR-06 | UC-06 | 保存待购候选 | [#19](https://github.com/MXH814/DressWell/issues/19) | 胡知鱼（@Chloeee-fish） | v0.2 | `PurchaseCandidate`、`ImageAsset` | — | 建立待购 |
 | US-07 | FR-07 | UC-07 | 用已有衣物试搭 | [#20](https://github.com/MXH814/DressWell/issues/20) | 胡知鱼（@Chloeee-fish） | v0.2 | `PurchaseCandidate`、`Outfit`、`OutfitSlot`、`WardrobeItem` | [图 1 A–C](../models/try-on-sequence.mmd) | — |
 | US-08 | FR-08 | UC-08 | 只换指定单品 | [#21](https://github.com/MXH814/DressWell/issues/21) | 胡知鱼（@Chloeee-fish） | v0.1 | `Outfit`、`OutfitSlot`、`WardrobeItem` | [图 1 B](../models/try-on-sequence.mmd) | — |
-| US-09 | FR-09 | UC-09 | 按款号找同款 | [#22](https://github.com/MXH814/DressWell/issues/22) | 胡知鱼（@Chloeee-fish） | v0.2 | `Product`、`ProductVariant` | 图 2 A | — |
-| US-10 | FR-10 | UC-10 | 识别过期与待核实报价 | [#23](https://github.com/MXH814/DressWell/issues/23) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`ComparisonResult` | 图 2 A | — |
+| US-09 | FR-09 | UC-09 | 按款号找同款 | [#22](https://github.com/MXH814/DressWell/issues/22) | 胡知鱼（@Chloeee-fish） | v0.2 | `Product`、`ProductVariant` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
+| US-10 | FR-10 | UC-10 | 识别过期与待核实报价 | [#23](https://github.com/MXH814/DressWell/issues/23) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`ComparisonResult` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
 | US-11 | FR-11 | UC-11 | 提示实际试穿核对 | [#24](https://github.com/MXH814/DressWell/issues/24) | 胡知鱼（@Chloeee-fish） | v0.2 | `WardrobeItem`、`GarmentMeasurement`、`ProductVariant` | — | — |
 | US-12 | FR-12 | UC-12 | 登记已买待收 | [#25](https://github.com/MXH814/DressWell/issues/25) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`Outfit` | 图 3 A | [待购 → 已买待收](../models/state-diagram.md#uc-12) |
 | US-13 | FR-13 | UC-13 | 留用后复用原搭配 | [#26](https://github.com/MXH814/DressWell/issues/26) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`WardrobeItem`、`Outfit`、`OutfitSlot` | 图 3 B | [已买待收 → 已留用（含放弃和失败）](../models/state-diagram.md#uc-13) |
 | US-14 | FR-14 | UC-14 | 记录退货并排除推荐 | [#27](https://github.com/MXH814/DressWell/issues/27) | 胡知鱼（@Chloeee-fish） | v0.3 | `PurchaseCandidate`、`WardrobeItem`、`Outfit` | 图 3 B/C | [已买待收／已留用 → 已退货（含路径 B 失败）](../models/state-diagram.md#uc-14) |
 | US-15 | FR-15 | UC-15 | 按场合及手填条件搭配 | [#28](https://github.com/MXH814/DressWell/issues/28) | 胡知鱼（@Chloeee-fish） | v0.1 | `StylingRequest`、`WardrobeItem`、`Outfit` | 图 3 C（仅退货后过滤） | — |
 | US-16 | FR-16 | UC-16 | 保存试穿反馈 | [#29](https://github.com/MXH814/DressWell/issues/29) | 胡知鱼（@Chloeee-fish） | v0.3 | `TryOnFeedback`、`Outfit`、`OutfitSlot` | 图 3 C | — |
-| US-17 | FR-17 | UC-17 | 维护失效报价 | [#30](https://github.com/MXH814/DressWell/issues/30) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`QuoteStatusChange` | 图 2 B | — |
-| US-19 | NFR-01 | UC-19 | 核对查价响应时间 | [#31](https://github.com/MXH814/DressWell/issues/31) | 胡知鱼（@Chloeee-fish） | v0.2 | `ProductVariant`、`PriceQuote`、`ComparisonResult` | 图 2 A | — |
+| US-17 | FR-17 | UC-17 | 维护失效报价 | [#30](https://github.com/MXH814/DressWell/issues/30) | 胡知鱼（@Chloeee-fish） | v0.2 | `PriceQuote`、`QuoteStatusChange` | [图 2 B](../models/price-comparison-sequence.mmd) | — |
+| US-19 | NFR-01 | UC-19 | 核对查价响应时间 | [#31](https://github.com/MXH814/DressWell/issues/31) | 胡知鱼（@Chloeee-fish） | v0.2 | `ProductVariant`、`PriceQuote`、`ComparisonResult` | [图 2 A](../models/price-comparison-sequence.mmd) | — |
 | US-20 | NFR-02 | UC-20 | 保护私人衣物照片 | [#32](https://github.com/MXH814/DressWell/issues/32) | 胡知鱼（@Chloeee-fish） | v0.1 | `User`、`ImageAsset` | [图 1 鉴权](../models/try-on-sequence.mmd) | — |
 | US-21 | FR-19 | UC-21 | 访客查看公开示例 | [#33](https://github.com/MXH814/DressWell/issues/33) | 胡知鱼（@Chloeee-fish） | v0.1 | `PublicExample`、`User`、`ImageAsset` | [图 1 访客](../models/try-on-sequence.mmd) | — |
 | US-22 | NFR-03 | UC-22 | 中断后恢复已保存搭配 | [#35](https://github.com/MXH814/DressWell/issues/35) | 胡知鱼（@Chloeee-fish） | v0.2 | `Outfit`、`OutfitSlot`、`PurchaseCandidate` | [图 1 C](../models/try-on-sequence.mmd) | — |
