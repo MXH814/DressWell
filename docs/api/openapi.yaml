@@ -1,0 +1,3264 @@
+openapi: 3.1.0
+info:
+  title: DressWell 客户端 API
+  version: 0.1.0-draft.2
+  description: >
+    本文件是 DressWell 客户端 API 的唯一接口规范。客户端调用、服务端实现与接口验收均须遵循本文件。
+    新增或变更接口时须同步维护本文件的路径、字段、响应、错误码及示例，并在关联 PR 中核对。
+    x-release 标明计划首次交付的产品增量。实际可调用状态以部署和联调记录为准。
+    新增接口遵循 x-request-rules。客户端提出接口需求时可复制 x-client-interface-request.template。
+    Base URL 为部署域名加 /api/v1。图片上传第二步使用服务端返回的 Storage URL。
+    Bearer 路由默认要求成员身份，会话路由与报价维护路由标有相应的 x-role。
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Public
+  - name: Assets
+  - name: Wardrobe
+  - name: Outfits
+  - name: Candidates
+  - name: Catalog
+  - name: Prices
+x-request-rules:
+  routing:
+    basePath: /api/v1
+    path: 资源用复数名词与小写 kebab-case；路径参数用 camelCase。operationId 全局唯一。
+    methods:
+      GET: 查询。路径参数定位资源，query 放筛选和分页。
+      POST: 创建资源或执行明确的业务动作。
+      PUT: 提交某资源或子资源的完整替换内容。
+      PATCH: 仅提交要修改的字段。
+      DELETE: 删除已定位资源。保留历史的业务动作使用相应的状态接口。
+  encoding:
+    contentType: application/json
+    fields: JSON 字段使用 camelCase。字段的类型、必填性、可空性与默认值写入 schema。
+    requestParameters: 路径参数必填，筛选、分页放 query。GET 请求体省略。
+    patch: 省略表示保留原值；仅可空字段可传 null 清空。false、0 和空数组均是显式赋值。
+    ids: 业务 ID 是不透明字符串，客户端按原值传回。
+    timestamps: UTC RFC 3339，持续时间在字段名或说明中标明秒或毫秒。
+    money: CNY 统一用整数分，金额为 null 表示未知，0 表示已确认金额为零。
+    storageUpload: 私有图片按 uploadTarget 给出的地址、方法和头直传文件字节；应用 Bearer 令牌仅发给 API。
+  auth:
+    private: "Authorization: Bearer <accessToken>"
+    identity: 操作者账号和角色由服务端从认证会话确定。业务资源按当前账号校验归属。
+    public: 公开操作声明 security 为空数组。
+    role: 默认 member；会话或维护接口用 x-role 声明适用角色。
+    refresh: TOKEN_EXPIRED 时合并并发刷新，成功后重发原请求一次；刷新失败回到登录。
+  response:
+    envelope: "统一返回 success、requestId、data、error。成功时 data 为业务数据、error 为 null；失败时 data 为 null。"
+    status:
+      '200': 查询、更新或业务动作成功。
+      '201': 创建资源成功。
+    error: 用 HTTP 状态和 error.code 判断分支，message 用于提示；未知错误码按 HTTP 状态处理，反馈问题时附 requestId。
+    pagination: 列表复用 Limit、Offset 和 Page。返回 items、total、limit、offset。空列表为 []，下一页为 offset 加本页 items 数量。
+    privateCache: '会话、私有业务数据和签名地址响应使用 Cache-Control: private, no-store。'
+  retry:
+    idempotency: >
+      声明 IdempotencyKey 的写操作，每次新操作生成 UUID；超时或断网重试复用原键和原请求体。
+      同一账号与操作下至少保留 24 小时。原键配不同请求返回 IDEMPOTENCY_KEY_REUSED。
+      图片申请地址可按有效期重签，图片上传确认按 assetId 幂等。
+    conflicts: 使用版本字段或状态前置条件的操作，在冲突后重新读详情再决定动作。
+    throttling: 收到 429 时按 Retry-After 秒数延后。
+    unavailable: 收到 503 时保留用户输入。可安全重试的写操作保留原幂等键。
+  additions:
+    required: >
+      新操作在 paths 内声明 method、path、operationId、x-release、鉴权、参数或请求体、
+      成功响应、页面需处理的失败及请求和响应示例。复用 components 中的响应包络、参数和公共类型。
+      只增加返回字段时，在原接口 schema 和示例内体现。
+    compatibility: >
+      优先增加可选字段或新操作；改名、删除、改变类型或新增必填请求字段需先协调客户端升级。
+      扩充枚举时确认已经发布的客户端能处理新值。客户端读取响应时忽略未使用的新字段。
+    usage: 客户端 SDK、类型生成和调试工具以 paths 和 components 为输入。x-release 标明首次交付的产品增量。
+x-error-codes:
+  VALIDATION_ERROR:
+    status: 400
+    clientAction: 展示字段校验信息。
+    details:
+      fields:
+        type: array
+        items:
+          type: object
+          required: [field, message]
+          properties:
+            field: { type: string, description: JSON 字段路径，支持点号分隔。 }
+            message: { type: string }
+  INVALID_IMAGE_TYPE: { status: 400, clientAction: 换成受支持的图片格式。 }
+  UNAUTHENTICATED: { status: 401, clientAction: 进入登录。 }
+  TOKEN_EXPIRED: { status: 401, clientAction: 刷新会话后重发一次。 }
+  INVALID_CREDENTIALS: { status: 401, clientAction: 提示检查登录信息。 }
+  INVALID_REFRESH_TOKEN: { status: 401, clientAction: 重新登录。 }
+  FORBIDDEN: { status: 403, clientAction: 提示当前角色无操作权限。 }
+  EMAIL_CONFIRMATION_REQUIRED: { status: 403, clientAction: 提示先确认邮箱。 }
+  RESOURCE_NOT_FOUND: { status: 404, clientAction: 提示链接或资源已不可访问。 }
+  UPLOAD_NOT_COMPLETE: { status: 409, clientAction: 等待上传结束或续传。 }
+  UPLOAD_ALREADY_COMPLETED:
+    status: 409
+    clientAction: 读取 error.details.assetId，调用上传确认接口。
+    details:
+      assetId: { $ref: '#/components/schemas/Id' }
+  OUTFIT_VERSION_CONFLICT: { status: 409, clientAction: 重新读取搭配详情。 }
+  SLOT_LOCKED: { status: 409, clientAction: 提示解锁指定位置。 }
+  ITEM_NOT_WEARABLE: { status: 409, clientAction: 刷新候选并重新选单品。 }
+  CANDIDATE_STATE_CONFLICT: { status: 409, clientAction: 重新读取候选状态。 }
+  IDEMPOTENCY_KEY_REUSED: { status: 409, clientAction: 为不同的新操作生成新键。 }
+  IMAGE_TOO_LARGE: { status: 413, clientAction: 压缩到 15 MiB 以内后重新申请。 }
+  RATE_LIMITED: { status: 429, clientAction: 按 Retry-After 延后重试。 }
+  USER_SYNC_FAILED: { status: 503, clientAction: 保留输入并提示稍后登录。 }
+  SERVICE_UNAVAILABLE: { status: 503, clientAction: 保留输入，允许安全重试。 }
+  UPSTREAM_API_NOT_BOUND: { status: 503, clientAction: 提示服务暂不可用。 }
+x-client-interface-request:
+  instructions: >
+    客户端复制 template 填写并发到当前任务或接口 Issue。need、send、return 分别回答
+    页面需要什么、会传什么、要服务端返回什么。优先指出可扩展的 operationId；
+    新接口的 method 和 path 可以由双方依据 routing 确定。字段位置使用 path、query、header、body 或 data。
+  fieldFormat:
+    location: 字段位置，取 path、query、header、body 或 data。
+    name: 字段名，响应嵌套字段可写 items[].itemId
+    type: string
+    required: true
+    nullable: false
+    meaning: 字段用途或约束
+    example: 示例值
+  template:
+    need:
+      screen: 页面或入口
+      trigger: 用户在什么时候触发
+      result: 拿到数据后要显示什么或完成什么
+      operationId: 现有 operationId；新能力可留空
+      release: 目标产品增量；知道时填写
+    send:
+      fields: []
+      example: {}
+    return:
+      fields: []
+      example: {}
+      emptyState: 空结果时的业务含义
+      errors: []
+    acceptance: 能从界面确认通过的条件
+  example:
+    need:
+      screen: 搭配编辑页的换鞋选择器
+      trigger: 用户打开可选衣物列表
+      result: 展示本人当前可穿的鞋履，可选中并将 itemId 带回搭配草稿
+      operationId: listWardrobeItems
+      release: v0.1
+    send:
+      fields:
+        - { location: query, name: category, type: string, required: false, nullable: false, meaning: 此页面固定传 shoes, example: shoes }
+        - { location: query, name: wearability, type: string, required: false, nullable: false, meaning: 此页面固定传 wearable, example: wearable }
+        - { location: query, name: limit, type: integer, required: false, nullable: false, meaning: 每页条数, example: 20 }
+        - { location: query, name: offset, type: integer, required: false, nullable: false, meaning: 起始偏移, example: 0 }
+      example:
+        query: { category: shoes, wearability: wearable, limit: 20, offset: 0 }
+    return:
+      fields:
+        - { location: data, name: 'items[].itemId', type: string, required: true, nullable: false, meaning: 点选时使用的衣物 ID, example: item_sneakers }
+        - { location: data, name: 'items[].title', type: string, required: true, nullable: false, meaning: 列表显示名称, example: 防泼水运动鞋 }
+        - { location: data, name: 'items[].image', type: object, required: true, nullable: true, meaning: 列表图片和签名有效期 }
+        - { location: data, name: total, type: integer, required: true, nullable: false, meaning: 当前筛选条件下的总数, example: 1 }
+      example: { $ref: '#/components/responses/WardrobePage/content/application~1json/examples/wearableShoes/value' }
+      emptyState: items 为空时显示「衣橱里还没有可穿的鞋」。
+      errors:
+        - { code: TOKEN_EXPIRED, behavior: 刷新会话后重试 }
+    acceptance: 只列出本人可穿的鞋。选中后服务端保存使用 itemId；无数据时显示空态。
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: 邮箱注册
+      description: confirmationRequired 为 true 时等待邮件确认，再调用登录。
+      security: []
+      x-release: v0.1
+      requestBody:
+        $ref: '#/components/requestBodies/Register'
+      responses:
+        '201':
+          $ref: '#/components/responses/Session'
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: 邮箱密码登录
+      security: []
+      x-release: v0.1
+      requestBody:
+        $ref: '#/components/requestBodies/Login'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActiveSession'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshSession
+      summary: 换发会话
+      description: 客户端合并并发刷新，以本次响应返回的 accessToken 和 refreshToken 替换原会话。
+      security: []
+      x-release: v0.1
+      requestBody:
+        $ref: '#/components/requestBodies/Refresh'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActiveSession'
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: 退出当前会话
+      x-release: v0.1
+      x-role: authenticated
+      responses:
+        '200':
+          $ref: '#/components/responses/LoggedOut'
+        default:
+          $ref: '#/components/responses/Error'
+  /users/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: 读取当前用户及角色
+      x-release: v0.1
+      x-role: authenticated
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentUser'
+        default:
+          $ref: '#/components/responses/Error'
+  /public/examples:
+    get:
+      tags: [Public]
+      operationId: listPublicExamples
+      summary: 查看公开搭配示例
+      security: []
+      x-release: v0.1
+      x-uc: [UC-21]
+      responses:
+        '200':
+          $ref: '#/components/responses/PublicExamples'
+        default:
+          $ref: '#/components/responses/Error'
+  /assets/images/upload-url:
+    post:
+      tags: [Assets]
+      operationId: createImageUpload
+      summary: 申请私有图片直传地址
+      description: >
+        同一个幂等键和请求体对应同一 assetId。签名过期且图片仍待上传时，重试会签发该资源的新地址。
+        已完成时返回 UPLOAD_ALREADY_COMPLETED，error.details.assetId 提供原资源 ID。
+      x-release: v0.1
+      x-uc: [UC-04, UC-20]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/ImageUpload'
+      responses:
+        '201':
+          $ref: '#/components/responses/UploadTicket'
+        default:
+          $ref: '#/components/responses/Error'
+  /assets/images/{assetId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/AssetId'
+    post:
+      tags: [Assets]
+      operationId: completeImageUpload
+      summary: 确认上传完成
+      description: 服务端验证对象存在、类型、长度及归属后标记上传完成。以 assetId 幂等，可重复确认。
+      x-release: v0.1
+      x-uc: [UC-04, UC-20]
+      responses:
+        '200':
+          $ref: '#/components/responses/CompletedImage'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /assets/images/signed-urls:
+    post:
+      tags: [Assets]
+      operationId: signImageReads
+      summary: 批量刷新私有图片读地址
+      description: 一张图也使用此接口。同批任一 ID 无权访问时整批返回 404。地址过期后可重签。
+      x-release: v0.1
+      x-uc: [UC-20]
+      requestBody:
+        $ref: '#/components/requestBodies/SignImageReads'
+      responses:
+        '200':
+          $ref: '#/components/responses/SignedImages'
+        default:
+          $ref: '#/components/responses/Error'
+  /wardrobe/items:
+    get:
+      tags: [Wardrobe]
+      operationId: listWardrobeItems
+      summary: 列出个人衣物
+      x-release: v0.1
+      x-uc: [UC-04, UC-05]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/GarmentCategory'
+        - name: wearability
+          in: query
+          schema:
+            $ref: '#/components/schemas/Wearability'
+        - name: status
+          in: query
+          description: 省略时读取 active。
+          schema:
+            $ref: '#/components/schemas/WardrobeStatus'
+      responses:
+        '200':
+          $ref: '#/components/responses/WardrobePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Wardrobe]
+      operationId: createWardrobeItem
+      summary: 登记衣物
+      description: 个人拍照入橱流程传已完成上传的 primaryAssetId。允许先登记、之后补图。
+      x-release: v0.1
+      x-uc: [UC-04, UC-20]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/CreateWardrobeItem'
+      responses:
+        '201':
+          $ref: '#/components/responses/WardrobeItem'
+        default:
+          $ref: '#/components/responses/Error'
+  /wardrobe/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Wardrobe]
+      operationId: getWardrobeItem
+      summary: 读取衣物详情
+      x-release: v0.1
+      x-uc: [UC-04]
+      responses:
+        '200':
+          $ref: '#/components/responses/WardrobeItem'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      tags: [Wardrobe]
+      operationId: updateWardrobeItem
+      summary: 编辑衣物、可穿状态或归档
+      description: 省略字段保持原值。可空字段传 null 时清空。已退货由 v0.3 退货动作管理。
+      x-release: v0.1
+      x-uc: [UC-04, UC-05]
+      requestBody:
+        $ref: '#/components/requestBodies/UpdateWardrobeItem'
+      responses:
+        '200':
+          $ref: '#/components/responses/WardrobeItem'
+        default:
+          $ref: '#/components/responses/Error'
+  /wardrobe/items/{itemId}/measurements:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Wardrobe]
+      operationId: getWardrobeMeasurements
+      summary: 读取衣物的成衣尺寸
+      x-release: v0.2
+      x-uc: [UC-02, UC-03]
+      responses:
+        '200':
+          $ref: '#/components/responses/Measurements'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Wardrobe]
+      operationId: putWardrobeMeasurements
+      summary: 整组保存衣物尺寸
+      description: 空列表清空记录。同一维度和测量形式在一组内唯一。
+      x-release: v0.2
+      x-uc: [UC-02, UC-03]
+      requestBody:
+        $ref: '#/components/requestBodies/Measurements'
+      responses:
+        '200':
+          $ref: '#/components/responses/Measurements'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits/suggestions:
+    post:
+      tags: [Outfits]
+      operationId: suggestOutfit
+      summary: 生成搭配或尝试替换草稿中的一个位置
+      description: >
+        生成或替换只返回预览。提供 replacePosition 时同时提交当前 slots，返回完整组合，
+        除目标位置外的条目原样回传。目标位置没有可用替代时返回原组合并填入 missing。
+      x-release: v0.1
+      x-uc: [UC-05, UC-08, UC-15]
+      requestBody:
+        $ref: '#/components/requestBodies/OutfitSuggestion'
+      responses:
+        '200':
+          $ref: '#/components/responses/OutfitSuggestion'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits:
+    get:
+      tags: [Outfits]
+      operationId: listOutfits
+      summary: 读取已保存搭配
+      description: 分页按 savedAt 倒序、outfitId 倒序返回摘要。完整单品以详情为准。
+      x-release: v0.1
+      x-uc: [UC-07, UC-22]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          $ref: '#/components/responses/OutfitPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Outfits]
+      operationId: saveOutfit
+      summary: 保存一套搭配
+      description: 服务端提交整套槽位后返回稳定的 outfitId。客户端只保存已确认返回的标识。
+      x-release: v0.1
+      x-uc: [UC-07, UC-15, UC-22]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/SaveOutfit'
+      responses:
+        '201':
+          $ref: '#/components/responses/Outfit'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits/{outfitId}:
+    parameters:
+      - $ref: '#/components/parameters/OutfitId'
+    get:
+      tags: [Outfits]
+      operationId: getOutfit
+      summary: 读取搭配完整详情
+      description: 保留历史标识和已存组合，同时返回槽位当前状态。刷新页面或断网恢复时可直接按 ID 读取。
+      x-release: v0.1
+      x-uc: [UC-07, UC-13, UC-22]
+      responses:
+        '200':
+          $ref: '#/components/responses/Outfit'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits/{outfitId}/slots/{position}:
+    parameters:
+      - $ref: '#/components/parameters/OutfitId'
+      - $ref: '#/components/parameters/SlotPosition'
+    patch:
+      tags: [Outfits]
+      operationId: updateOutfitSlot
+      summary: 保存指定位置的替换或锁定选择
+      description: >
+        仅更新已存在的目标位置。传 version 校验版本，返回整套搭配及递增版本。
+        已锁定的位置可在一次显式更新中传 locked 为 false 并提交替换项。
+      x-release: v0.1
+      x-uc: [UC-08]
+      requestBody:
+        $ref: '#/components/requestBodies/UpdateSlot'
+      responses:
+        '200':
+          $ref: '#/components/responses/Outfit'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /purchase-candidates:
+    get:
+      tags: [Candidates]
+      operationId: listCandidates
+      summary: 列出我的候选
+      x-release: v0.2
+      x-uc: [UC-06, UC-12]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: state
+          in: query
+          schema:
+            $ref: '#/components/schemas/CandidateState'
+      responses:
+        '200':
+          $ref: '#/components/responses/CandidatePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Candidates]
+      operationId: createCandidate
+      summary: 保存商品链接或截图
+      description: 两种来源至少提供其一。有截图时使用已完成上传且归本人的 assetId。
+      x-release: v0.2
+      x-uc: [UC-06]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/CreateCandidate'
+      responses:
+        '201':
+          $ref: '#/components/responses/Candidate'
+        default:
+          $ref: '#/components/responses/Error'
+  /purchase-candidates/{candidateId}:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    get:
+      tags: [Candidates]
+      operationId: getCandidate
+      summary: 读取候选来源、规格及当前状态
+      x-release: v0.2
+      x-uc: [UC-06, UC-12, UC-13, UC-14]
+      responses:
+        '200':
+          $ref: '#/components/responses/Candidate'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      tags: [Candidates]
+      operationId: updateCandidate
+      summary: 补录候选来源、分类或规格
+      description: 可编辑待购和待收候选。更新后仍须保留至少一种来源。已保存搭配保留保存时的规格快照。
+      x-release: v0.2
+      x-uc: [UC-06, UC-07]
+      requestBody:
+        $ref: '#/components/requestBodies/UpdateCandidate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Candidate'
+        default:
+          $ref: '#/components/responses/Error'
+  /catalog/products:
+    get:
+      tags: [Catalog]
+      operationId: findProductsByStyleCode
+      summary: 按款号查找商品
+      description: 匹配经过核对的款号。无匹配时返回原查询款号和空列表。
+      x-release: v0.2
+      x-uc: [UC-09]
+      parameters:
+        - name: styleCode
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+        - name: brand
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 80 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          $ref: '#/components/responses/ProductSearch'
+        default:
+          $ref: '#/components/responses/Error'
+  /catalog/products/{productId}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      tags: [Catalog]
+      operationId: getProduct
+      summary: 读取商品及可选色码
+      description: 比价时提交选中的 variantId。人可读的 styleCode、color、size 用于展示。
+      x-release: v0.2
+      x-uc: [UC-01, UC-09]
+      responses:
+        '200':
+          $ref: '#/components/responses/Product'
+        default:
+          $ref: '#/components/responses/Error'
+  /size-comparisons:
+    post:
+      tags: [Catalog]
+      operationId: compareSizes
+      summary: 对照本人旧衣和商品规格的成衣尺寸
+      description: 逐项返回原始测量、可比结果、换算说明及试穿提示。只有口径和形式可换算时才提供差值。
+      x-release: v0.2
+      x-uc: [UC-02, UC-03, UC-11]
+      requestBody:
+        $ref: '#/components/requestBodies/SizeComparison'
+      responses:
+        '200':
+          $ref: '#/components/responses/SizeComparison'
+        default:
+          $ref: '#/components/responses/Error'
+  /price-comparisons:
+    post:
+      tags: [Prices]
+      operationId: comparePrices
+      summary: 比较指定规格的可核实到手价
+      description: >
+        查询已采集的快照。服务端按会话判断优惠资格，根据目标规格、库存、时效、优惠和运费
+        区分有效与排除报价。到手价为标价减可用优惠加运费，按到手价、quoteId 依次升序。
+        有效平台按 platform 去重计数。已知无可用优惠时优惠为零，无法核实优惠或运费时排除。
+      x-release: v0.2
+      x-uc: [UC-01, UC-09, UC-10, UC-19]
+      requestBody:
+        $ref: '#/components/requestBodies/PriceComparison'
+      responses:
+        '200':
+          $ref: '#/components/responses/PriceComparison'
+        default:
+          $ref: '#/components/responses/Error'
+  /price-quotes/{quoteId}:
+    parameters:
+      - $ref: '#/components/parameters/QuoteId'
+    get:
+      tags: [Prices]
+      operationId: getQuoteForMaintenance
+      summary: 查看待维护报价及其状态历史
+      x-release: v0.2
+      x-role: quote_maintainer
+      x-uc: [UC-17]
+      responses:
+        '200':
+          $ref: '#/components/responses/QuoteMaintenance'
+        default:
+          $ref: '#/components/responses/Error'
+  /price-quotes/{quoteId}/status:
+    parameters:
+      - $ref: '#/components/parameters/QuoteId'
+    patch:
+      tags: [Prices]
+      operationId: invalidateQuote
+      summary: 将报价撤为失效并记录原因
+      description: 失效即时从有效排序移除，保留原报价、来源和状态历史。
+      x-release: v0.2
+      x-role: quote_maintainer
+      x-uc: [UC-17]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/InvalidateQuote'
+      responses:
+        '200':
+          $ref: '#/components/responses/QuoteMaintenance'
+        default:
+          $ref: '#/components/responses/Error'
+  /purchase-candidates/{candidateId}/mark-purchased:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    post:
+      tags: [Candidates]
+      operationId: markCandidatePurchased
+      summary: 登记已买待收
+      description: saved_candidate 进入 pending_delivery。已保存搭配保持可读。
+      x-release: v0.3
+      x-uc: [UC-12]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          $ref: '#/components/responses/Candidate'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /purchase-candidates/{candidateId}/keep:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    post:
+      tags: [Candidates]
+      operationId: keepCandidate
+      summary: 确认留用并入橱
+      description: >
+        pending_delivery 进入 kept。原子保存候选状态、新衣物和唯一关联，复用原图与已核实规格。
+        客户端取消确认时直接返回原页面。确认结果包含更新后的候选和衣物。
+      x-release: v0.3
+      x-uc: [UC-13]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          $ref: '#/components/responses/KeepResult'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /purchase-candidates/{candidateId}/return:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    post:
+      tags: [Candidates]
+      operationId: returnCandidate
+      summary: 登记已退货
+      description: pending_delivery 或 kept 进入 returned。有入橱衣物时在同一事务标记其已退货。
+      x-release: v0.3
+      x-uc: [UC-14]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          $ref: '#/components/responses/ReturnResult'
+        '409':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits/{outfitId}/feedback:
+    parameters:
+      - $ref: '#/components/parameters/OutfitId'
+    get:
+      tags: [Outfits]
+      operationId: listOutfitFeedback
+      summary: 回看这套搭配的试穿反馈
+      x-release: v0.3
+      x-uc: [UC-16]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          $ref: '#/components/responses/FeedbackPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Outfits]
+      operationId: createOutfitFeedback
+      summary: 记下试穿反馈
+      description: 提交当时的搭配版本与涉及位置，保存单品快照以供后续回看。
+      x-release: v0.3
+      x-uc: [UC-16]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Feedback'
+      responses:
+        '201':
+          $ref: '#/components/responses/Feedback'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 客户端每次新建或状态操作生成一个 UUID，网络重试复用同一个键。
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    OutfitId:
+      name: outfitId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    CandidateId:
+      name: candidateId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    QuoteId:
+      name: quoteId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    SlotPosition:
+      name: position
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/SlotPosition' }
+  schemas:
+    Id:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: 业务资源标识。客户端按原字符串保存和传回。
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC 时间，采用 RFC 3339。
+    ApiSuccess:
+      type: object
+      required: [success, requestId, data, error]
+      properties:
+        success: { type: boolean, const: true }
+        requestId: { $ref: '#/components/schemas/Id' }
+        traceId: { $ref: '#/components/schemas/Id' }
+        data: {}
+        error: { type: 'null' }
+    ApiError:
+      type: object
+      required: [success, requestId, data, error]
+      properties:
+        success: { type: boolean, const: false }
+        requestId: { $ref: '#/components/schemas/Id' }
+        traceId: { $ref: '#/components/schemas/Id' }
+        data: { type: 'null' }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, pattern: '^[A-Z][A-Z0-9_]*$' }
+            message: { type: string }
+            details:
+              type: object
+              additionalProperties: true
+    Page:
+      type: object
+      required: [total, limit, offset, items]
+      properties:
+        total: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 50 }
+        offset: { type: integer, minimum: 0 }
+        items: { type: array }
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+    UserRole:
+      type: string
+      enum: [member, quote_maintainer]
+    CurrentUser:
+      type: object
+      required: [userId, email, displayName, role]
+      properties:
+        userId: { $ref: '#/components/schemas/Id' }
+        email: { type: [string, 'null'], format: email }
+        displayName: { type: [string, 'null'], maxLength: 80 }
+        role: { $ref: '#/components/schemas/UserRole' }
+    LoginInput:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { type: string, format: password, minLength: 1, maxLength: 128 }
+    RegisterInput:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { type: string, format: password, minLength: 8, maxLength: 128 }
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+    RefreshInput:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string, minLength: 1 }
+    ActiveSession:
+      type: object
+      required: [tokenType, accessToken, refreshToken, expiresIn, confirmationRequired, user]
+      properties:
+        tokenType: { type: string, const: Bearer }
+        accessToken: { type: string, minLength: 1 }
+        refreshToken: { type: string, minLength: 1 }
+        expiresIn: { type: integer, minimum: 1, description: 剩余有效秒数。 }
+        confirmationRequired: { type: boolean, const: false }
+        user: { $ref: '#/components/schemas/CurrentUser' }
+    PendingSession:
+      type: object
+      required: [tokenType, accessToken, refreshToken, expiresIn, confirmationRequired, user]
+      properties:
+        tokenType: { type: string, const: Bearer }
+        accessToken: { type: 'null' }
+        refreshToken: { type: 'null' }
+        expiresIn: { type: 'null' }
+        confirmationRequired: { type: boolean, const: true }
+        user: { $ref: '#/components/schemas/CurrentUser' }
+    RegisterResult:
+      oneOf:
+        - $ref: '#/components/schemas/ActiveSession'
+        - $ref: '#/components/schemas/PendingSession'
+    LoggedOut:
+      type: object
+      required: [loggedOut]
+      properties:
+        loggedOut: { type: boolean, const: true }
+    PublicExample:
+      type: object
+      required: [exampleId, title, occasion, slots]
+      properties:
+        exampleId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        occasion: { type: string }
+        slots:
+          type: array
+          items:
+            type: object
+            required: [position, title, imageUrl]
+            properties:
+              position: { $ref: '#/components/schemas/SlotPosition' }
+              title: { type: string }
+              imageUrl: { type: string, format: uri }
+    PublicExampleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicExample' }
+    ImageContentType:
+      type: string
+      enum: [image/jpeg, image/png, image/webp, image/heic, image/heif]
+    ImageUploadInput:
+      type: object
+      additionalProperties: false
+      required: [contentType, sizeBytes, sourceType]
+      properties:
+        contentType: { $ref: '#/components/schemas/ImageContentType' }
+        sizeBytes: { type: integer, minimum: 1, maximum: 15728640 }
+        fileName: { type: string, minLength: 1, maxLength: 200 }
+        sourceType:
+          type: string
+          enum: [wardrobe_photo, candidate_screenshot]
+          description: candidate_screenshot 自 v0.2 开始可用。
+    UploadTicket:
+      type: object
+      required: [assetId, uploadStatus, maxUploadBytes, uploadTarget]
+      properties:
+        assetId: { $ref: '#/components/schemas/Id' }
+        uploadStatus: { type: string, const: pending_upload }
+        maxUploadBytes: { type: integer, const: 15728640 }
+        uploadTarget:
+          type: object
+          required: [method, uploadUrl, headers, expiresAt]
+          properties:
+            method: { type: string, const: PUT }
+            uploadUrl: { type: string, format: uri }
+            headers:
+              type: object
+              additionalProperties: { type: string }
+            expiresAt: { $ref: '#/components/schemas/Timestamp' }
+    ImageRef:
+      type: object
+      required: [assetId, signedUrl, expiresAt]
+      properties:
+        assetId: { $ref: '#/components/schemas/Id' }
+        signedUrl: { type: [string, 'null'], format: uri }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    SignedImage:
+      type: object
+      required: [assetId, signedUrl, expiresAt]
+      properties:
+        assetId: { $ref: '#/components/schemas/Id' }
+        signedUrl: { type: string, format: uri }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+    CompletedImage:
+      type: object
+      required: [assetId, uploadStatus, imageRef]
+      properties:
+        assetId: { $ref: '#/components/schemas/Id' }
+        uploadStatus: { type: string, const: uploaded }
+        imageRef: { $ref: '#/components/schemas/ImageRef' }
+    SignImageReadsInput:
+      type: object
+      additionalProperties: false
+      required: [assetIds]
+      properties:
+        assetIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    SignedImageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SignedImage' }
+    GarmentCategory:
+      type: string
+      enum: [top, bottom, outerwear, dress, shoes, accessory, other]
+    WardrobeStatus:
+      type: string
+      enum: [active, archived]
+    EditableWearability:
+      type: string
+      enum: [wearable, unavailable]
+    Wearability:
+      type: string
+      enum: [wearable, unavailable, returned]
+    GarmentText:
+      type: string
+      minLength: 1
+      maxLength: 80
+    NullableGarmentText:
+      type: [string, 'null']
+      minLength: 1
+      maxLength: 80
+    TagList:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      items: { type: string, minLength: 1, maxLength: 32 }
+    CreateWardrobeItemInput:
+      type: object
+      additionalProperties: false
+      required: [category]
+      properties:
+        primaryAssetId: { $ref: '#/components/schemas/Id' }
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+        brand: { $ref: '#/components/schemas/GarmentText' }
+        color: { $ref: '#/components/schemas/GarmentText' }
+        size: { $ref: '#/components/schemas/GarmentText' }
+        sceneTags: { $ref: '#/components/schemas/TagList' }
+        notes: { type: string, maxLength: 500 }
+    UpdateWardrobeItemInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        primaryAssetId:
+          anyOf:
+            - $ref: '#/components/schemas/Id'
+            - { type: 'null' }
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+        brand: { $ref: '#/components/schemas/NullableGarmentText' }
+        color: { $ref: '#/components/schemas/NullableGarmentText' }
+        size: { $ref: '#/components/schemas/NullableGarmentText' }
+        sceneTags: { $ref: '#/components/schemas/TagList' }
+        notes: { type: [string, 'null'], maxLength: 500 }
+        status: { $ref: '#/components/schemas/WardrobeStatus' }
+        wearability: { $ref: '#/components/schemas/EditableWearability' }
+    WardrobeItem:
+      type: object
+      required: [itemId, title, category, brand, color, size, sceneTags, notes, status, wearability, image, createdAt, updatedAt]
+      properties:
+        itemId: { $ref: '#/components/schemas/Id' }
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+        brand: { $ref: '#/components/schemas/NullableGarmentText' }
+        color: { $ref: '#/components/schemas/NullableGarmentText' }
+        size: { $ref: '#/components/schemas/NullableGarmentText' }
+        sceneTags: { $ref: '#/components/schemas/TagList' }
+        notes: { type: [string, 'null'], maxLength: 500 }
+        status: { $ref: '#/components/schemas/WardrobeStatus' }
+        wearability: { $ref: '#/components/schemas/Wearability' }
+        image:
+          anyOf:
+            - $ref: '#/components/schemas/ImageRef'
+            - { type: 'null' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    WardrobePage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/WardrobeItem' }
+    SlotPosition:
+      type: string
+      enum: [top, bottom, outerwear, dress, shoes, accessory]
+    OwnSlotSource:
+      type: object
+      additionalProperties: false
+      required: [type, itemId]
+      properties:
+        type: { type: string, const: wardrobe }
+        itemId: { $ref: '#/components/schemas/Id' }
+    CandidateSlotSource:
+      type: object
+      additionalProperties: false
+      required: [type, candidateId]
+      properties:
+        type: { type: string, const: candidate }
+        candidateId: { $ref: '#/components/schemas/Id' }
+    SlotSource:
+      description: 每个位置恰好一个来源。candidate 自 v0.2 开始可用。
+      oneOf:
+        - $ref: '#/components/schemas/OwnSlotSource'
+        - $ref: '#/components/schemas/CandidateSlotSource'
+      discriminator:
+        propertyName: type
+        mapping:
+          wardrobe: '#/components/schemas/OwnSlotSource'
+          candidate: '#/components/schemas/CandidateSlotSource'
+    OutfitSlotInput:
+      type: object
+      additionalProperties: false
+      required: [position, source, locked]
+      properties:
+        position: { $ref: '#/components/schemas/SlotPosition' }
+        source: { $ref: '#/components/schemas/SlotSource' }
+        locked: { type: boolean }
+    OutfitSlot:
+      type: object
+      required: [position, source, locked, snapshot, image, availability]
+      properties:
+        position: { $ref: '#/components/schemas/SlotPosition' }
+        source: { $ref: '#/components/schemas/SlotSource' }
+        locked: { type: boolean }
+        snapshot:
+          description: 保存搭配时固化的展示字段。建议结果中是本次读取的字段。
+          $ref: '#/components/schemas/GarmentSnapshot'
+        image:
+          anyOf:
+            - $ref: '#/components/schemas/ImageRef'
+            - { type: 'null' }
+        availability:
+          type: string
+          enum: [wearable, unavailable, candidate, returned]
+          description: 当前穿着资格。候选留用后的资格来自关联衣物。
+        candidateState:
+          description: 候选槽位从 v0.2 起返回此字段。
+          $ref: '#/components/schemas/CandidateState'
+        linkedWardrobeItemId:
+          description: 从 v0.3 开始，候选已入橱时返回关联衣物 ID，历史槽位继续引用原候选。
+          $ref: '#/components/schemas/Id'
+    GarmentSnapshot:
+      type: object
+      required: [title, category, color, size]
+      properties:
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+        color: { $ref: '#/components/schemas/NullableGarmentText' }
+        size: { $ref: '#/components/schemas/NullableGarmentText' }
+        candidateSpec:
+          description: 从 v0.2 开始，候选有规格信息时带上保存时的规格。
+          $ref: '#/components/schemas/CandidateSpec'
+    Occasion:
+      type: string
+      minLength: 1
+      maxLength: 60
+    ManualConditions:
+      type: array
+      maxItems: 8
+      items: { type: string, minLength: 1, maxLength: 60 }
+    OutfitSuggestionInput:
+      type: object
+      additionalProperties: false
+      required: [occasion, manualConditions]
+      dependentRequired:
+        replacePosition: [slots]
+      properties:
+        occasion: { $ref: '#/components/schemas/Occasion' }
+        manualConditions: { $ref: '#/components/schemas/ManualConditions' }
+        slots:
+          type: array
+          maxItems: 6
+          description: 每位置最多一件。生成时提供已有及锁定项，替换时提交完整草稿。
+          items: { $ref: '#/components/schemas/OutfitSlotInput' }
+        replacePosition: { $ref: '#/components/schemas/SlotPosition' }
+    OutfitSuggestion:
+      type: object
+      required: [slots, reasons, missing]
+      properties:
+        slots:
+          type: array
+          items: { $ref: '#/components/schemas/OutfitSlot' }
+        reasons:
+          type: array
+          items: { type: string }
+        missing:
+          type: array
+          items:
+            type: object
+            required: [position, reason]
+            properties:
+              position: { $ref: '#/components/schemas/SlotPosition' }
+              reason: { type: string }
+    SaveOutfitInput:
+      type: object
+      additionalProperties: false
+      required: [occasion, manualConditions, slots]
+      properties:
+        occasion: { $ref: '#/components/schemas/Occasion' }
+        manualConditions: { $ref: '#/components/schemas/ManualConditions' }
+        slots:
+          type: array
+          minItems: 1
+          maxItems: 6
+          description: 同一个位置最多一件。保存时检查所有引用的当前可选资格。
+          items: { $ref: '#/components/schemas/OutfitSlotInput' }
+    OutfitVersion:
+      type: integer
+      minimum: 1
+    UpdateSlotInput:
+      type: object
+      additionalProperties: false
+      required: [version]
+      anyOf:
+        - required: [source]
+        - required: [locked]
+      properties:
+        version: { $ref: '#/components/schemas/OutfitVersion' }
+        source: { $ref: '#/components/schemas/SlotSource' }
+        locked: { type: boolean }
+    OutfitSummary:
+      type: object
+      required: [outfitId, occasion, version, previews, savedAt, updatedAt]
+      properties:
+        outfitId: { $ref: '#/components/schemas/Id' }
+        occasion: { $ref: '#/components/schemas/Occasion' }
+        version: { $ref: '#/components/schemas/OutfitVersion' }
+        previews:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/ImageRef' }
+        savedAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    Outfit:
+      allOf:
+        - $ref: '#/components/schemas/OutfitSummary'
+        - type: object
+          required: [manualConditions, slots]
+          properties:
+            manualConditions: { $ref: '#/components/schemas/ManualConditions' }
+            slots:
+              type: array
+              minItems: 1
+              maxItems: 6
+              items: { $ref: '#/components/schemas/OutfitSlot' }
+    OutfitPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OutfitSummary' }
+    CandidateState:
+      type: string
+      enum: [saved_candidate, pending_delivery, kept, returned]
+    CandidateSpecInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        variantId: { $ref: '#/components/schemas/Id' }
+        styleCode: { $ref: '#/components/schemas/GarmentText' }
+        color: { $ref: '#/components/schemas/GarmentText' }
+        size: { $ref: '#/components/schemas/GarmentText' }
+    CandidateSpec:
+      type: object
+      required: [variantId, styleCode, color, size, verification]
+      properties:
+        variantId: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+        styleCode: { $ref: '#/components/schemas/NullableGarmentText' }
+        color: { $ref: '#/components/schemas/NullableGarmentText' }
+        size: { $ref: '#/components/schemas/NullableGarmentText' }
+        verification:
+          type: string
+          enum: [unverified, verified]
+          description: 由服务端通过已核对的 variantId 判定。
+    CandidateInputFields:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+        sourceUrl: { type: [string, 'null'], format: uri, pattern: '^https?://' }
+        screenshotAssetId: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+        spec:
+          description: 提交 variantId 时，色码与款号由服务端以该规格为准回填。
+          anyOf:
+            - $ref: '#/components/schemas/CandidateSpecInput'
+            - { type: 'null' }
+    CreateCandidateInput:
+      allOf:
+        - $ref: '#/components/schemas/CandidateInputFields'
+        - required: [title, category]
+          anyOf:
+            - required: [sourceUrl]
+              properties:
+                sourceUrl: { type: string }
+            - required: [screenshotAssetId]
+              properties:
+                screenshotAssetId: { type: string }
+    UpdateCandidateInput:
+      allOf:
+        - $ref: '#/components/schemas/CandidateInputFields'
+        - minProperties: 1
+    Candidate:
+      type: object
+      required: [candidateId, title, category, sourceUrl, screenshot, spec, state, linkedWardrobeItemId, createdAt, updatedAt]
+      properties:
+        candidateId: { $ref: '#/components/schemas/Id' }
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+        sourceUrl: { type: [string, 'null'], format: uri, pattern: '^https?://' }
+        screenshot:
+          anyOf:
+            - $ref: '#/components/schemas/ImageRef'
+            - { type: 'null' }
+        spec:
+          anyOf:
+            - $ref: '#/components/schemas/CandidateSpec'
+            - { type: 'null' }
+        state: { $ref: '#/components/schemas/CandidateState' }
+        linkedWardrobeItemId: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    CandidatePage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Candidate' }
+    ProductSummary:
+      type: object
+      required: [productId, brand, styleCode, title, category]
+      properties:
+        productId: { $ref: '#/components/schemas/Id' }
+        brand: { $ref: '#/components/schemas/NullableGarmentText' }
+        styleCode: { $ref: '#/components/schemas/GarmentText' }
+        title: { $ref: '#/components/schemas/GarmentText' }
+        category: { $ref: '#/components/schemas/GarmentCategory' }
+    ProductVariant:
+      type: object
+      required: [variantId, color, size]
+      properties:
+        variantId: { $ref: '#/components/schemas/Id' }
+        color: { $ref: '#/components/schemas/GarmentText' }
+        size: { $ref: '#/components/schemas/GarmentText' }
+    Product:
+      allOf:
+        - $ref: '#/components/schemas/ProductSummary'
+        - type: object
+          required: [variants]
+          properties:
+            variants:
+              type: array
+              items: { $ref: '#/components/schemas/ProductVariant' }
+    ProductSearch:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [styleCode]
+          properties:
+            styleCode: { $ref: '#/components/schemas/GarmentText' }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ProductSummary' }
+    MeasurementDimension:
+      type: string
+      enum: [chest, shoulder, waist, hip, sleeve_length, body_length, inseam, foot_length]
+    Measurement:
+      type: object
+      additionalProperties: false
+      required: [dimension, value, unit, basis, form]
+      properties:
+        dimension: { $ref: '#/components/schemas/MeasurementDimension' }
+        value: { type: number, exclusiveMinimum: 0 }
+        unit: { type: string, enum: [mm, cm, in] }
+        basis: { type: string, enum: [garment, body, unknown] }
+        form: { type: string, enum: [length, circumference, flat_width] }
+    Measurements:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 24
+          items: { $ref: '#/components/schemas/Measurement' }
+    SizeComparisonInput:
+      type: object
+      additionalProperties: false
+      required: [itemId, variantId]
+      properties:
+        itemId: { $ref: '#/components/schemas/Id' }
+        variantId: { $ref: '#/components/schemas/Id' }
+    SizeComparison:
+      type: object
+      required: [itemId, variantId, dimensions, tryOnNotes]
+      properties:
+        itemId: { $ref: '#/components/schemas/Id' }
+        variantId: { $ref: '#/components/schemas/Id' }
+        dimensions:
+          type: array
+          items: { $ref: '#/components/schemas/SizeComparisonDimension' }
+        tryOnNotes:
+          type: array
+          items: { type: string }
+    SizeComparisonDimension:
+      type: object
+      required: [dimension, status, reference, target, deltaCm, reason]
+      properties:
+        dimension: { $ref: '#/components/schemas/MeasurementDimension' }
+        status: { type: string, enum: [comparable, incomparable, missing] }
+        reference:
+          anyOf:
+            - $ref: '#/components/schemas/Measurement'
+            - { type: 'null' }
+        target:
+          anyOf:
+            - $ref: '#/components/schemas/Measurement'
+            - { type: 'null' }
+        deltaCm:
+          type: [number, 'null']
+          description: 统一口径后用目标尺寸减旧衣尺寸，无法比较时为 null。
+        reason: { type: string }
+    CouponMode:
+      type: string
+      enum: [eligible_only, exclude_coupons]
+      default: eligible_only
+    PriceComparisonInput:
+      type: object
+      additionalProperties: false
+      required: [variantId]
+      properties:
+        variantId: { $ref: '#/components/schemas/Id' }
+        couponMode: { $ref: '#/components/schemas/CouponMode' }
+    MoneyMinor:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+      description: CNY 整数分。
+    NullableMoneyMinor:
+      type: [integer, 'null']
+      minimum: 0
+      maximum: 9007199254740991
+      description: null 表示金额未知或当前不可核实。
+    QuoteSnapshot:
+      type: object
+      required: [quoteId, variantId, platform, shopName, sourceUrl, currency, listPriceMinor, inventory, status, evidence, verifiedAt, validUntil]
+      properties:
+        quoteId: { $ref: '#/components/schemas/Id' }
+        variantId: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+        platform:
+          type: string
+          pattern: '^[a-z][a-z0-9_-]*$'
+          description: 稳定平台代码。同一平台的不同店铺共享相同代码。
+        shopName: { type: string }
+        sourceUrl: { type: string, format: uri, pattern: '^https?://' }
+        currency: { type: string, const: CNY }
+        listPriceMinor: { $ref: '#/components/schemas/NullableMoneyMinor' }
+        inventory: { type: string, enum: [in_stock, out_of_stock, unknown] }
+        status: { type: string, enum: [active, invalid] }
+        evidence: { type: string, enum: [verified, historical, simulated] }
+        verifiedAt: { type: [string, 'null'], format: date-time }
+        validUntil: { type: [string, 'null'], format: date-time }
+    QuoteExclusionReason:
+      type: string
+      enum: [variant_mismatch, out_of_stock, inventory_unknown, expired, invalidated, coupon_unverified, shipping_unverified, price_unverified, source_unverified]
+    QuoteView:
+      allOf:
+        - $ref: '#/components/schemas/QuoteSnapshot'
+        - type: object
+          required: [discountMinor, shippingMinor, payableMinor, couponEligibility, couponCondition, exclusionReasons]
+          properties:
+            discountMinor: { $ref: '#/components/schemas/NullableMoneyMinor' }
+            shippingMinor: { $ref: '#/components/schemas/NullableMoneyMinor' }
+            payableMinor: { $ref: '#/components/schemas/NullableMoneyMinor' }
+            couponEligibility: { type: string, enum: [eligible, ineligible, unknown, not_applicable] }
+            couponCondition: { type: [string, 'null'] }
+            exclusionReasons:
+              type: array
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/QuoteExclusionReason' }
+    ValidQuote:
+      allOf:
+        - $ref: '#/components/schemas/QuoteView'
+        - type: object
+          properties:
+            listPriceMinor: { $ref: '#/components/schemas/MoneyMinor' }
+            discountMinor: { $ref: '#/components/schemas/MoneyMinor' }
+            shippingMinor: { $ref: '#/components/schemas/MoneyMinor' }
+            payableMinor: { $ref: '#/components/schemas/MoneyMinor' }
+            exclusionReasons: { maxItems: 0 }
+    ExcludedQuote:
+      allOf:
+        - $ref: '#/components/schemas/QuoteView'
+        - type: object
+          properties:
+            payableMinor: { type: 'null' }
+            exclusionReasons: { minItems: 1 }
+    PriceComparison:
+      type: object
+      required: [variantId, mode, couponMode, validPlatformCount, evidenceMode, evaluatedAt, validQuotes, excludedQuotes]
+      properties:
+        variantId: { $ref: '#/components/schemas/Id' }
+        mode: { type: string, enum: [cross_platform, single_platform, no_valid_quotes] }
+        couponMode: { $ref: '#/components/schemas/CouponMode' }
+        validPlatformCount: { type: integer, minimum: 0 }
+        evidenceMode:
+          type: string
+          enum: [verified_snapshot, acceptance_fixture]
+          description: 由部署环境决定。acceptance_fixture 用于课程模拟数据，界面须标注。
+        evaluatedAt: { $ref: '#/components/schemas/Timestamp' }
+        validQuotes:
+          type: array
+          items: { $ref: '#/components/schemas/ValidQuote' }
+        excludedQuotes:
+          type: array
+          items: { $ref: '#/components/schemas/ExcludedQuote' }
+    InvalidateQuoteInput:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status: { type: string, const: invalid }
+        reason: { type: string, minLength: 1, maxLength: 300 }
+    QuoteStatusChange:
+      type: object
+      required: [changeId, fromStatus, toStatus, reason, changedAt]
+      properties:
+        changeId: { $ref: '#/components/schemas/Id' }
+        fromStatus: { type: string, const: active }
+        toStatus: { type: string, const: invalid }
+        reason: { type: string }
+        changedAt: { $ref: '#/components/schemas/Timestamp' }
+    QuoteMaintenance:
+      type: object
+      required: [quote, history]
+      properties:
+        quote: { $ref: '#/components/schemas/QuoteSnapshot' }
+        history:
+          type: array
+          items: { $ref: '#/components/schemas/QuoteStatusChange' }
+    KeepResult:
+      type: object
+      required: [candidate, wardrobeItem]
+      properties:
+        candidate: { $ref: '#/components/schemas/Candidate' }
+        wardrobeItem: { $ref: '#/components/schemas/WardrobeItem' }
+    ReturnResult:
+      type: object
+      required: [candidate, wardrobeItem]
+      properties:
+        candidate: { $ref: '#/components/schemas/Candidate' }
+        wardrobeItem:
+          anyOf:
+            - $ref: '#/components/schemas/WardrobeItem'
+            - { type: 'null' }
+    FeedbackInput:
+      type: object
+      additionalProperties: false
+      required: [version, text, positions]
+      properties:
+        version: { $ref: '#/components/schemas/OutfitVersion' }
+        text: { type: string, minLength: 1, maxLength: 500 }
+        positions:
+          type: array
+          minItems: 1
+          maxItems: 6
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/SlotPosition' }
+    Feedback:
+      type: object
+      required: [feedbackId, outfitId, outfitVersion, text, items, createdAt]
+      properties:
+        feedbackId: { $ref: '#/components/schemas/Id' }
+        outfitId: { $ref: '#/components/schemas/Id' }
+        outfitVersion: { $ref: '#/components/schemas/OutfitVersion' }
+        text: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [position, source, snapshot]
+            properties:
+              position: { $ref: '#/components/schemas/SlotPosition' }
+              source: { $ref: '#/components/schemas/SlotSource' }
+              snapshot: { $ref: '#/components/schemas/GarmentSnapshot' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    FeedbackPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Feedback' }
+  headers:
+    PrivateCacheControl:
+      description: 客户端按有效期使用图片地址。响应禁止共享缓存。
+      schema:
+        type: string
+        example: private, no-store
+  requestBodies:
+    Register:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RegisterInput'
+          examples:
+            register:
+              value:
+                email: buyer@example.com
+                password: example-password
+                displayName: 小唐
+    Login:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoginInput'
+          examples:
+            login:
+              value:
+                email: buyer@example.com
+                password: example-password
+    Refresh:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RefreshInput'
+          examples:
+            refresh:
+              value:
+                refreshToken: example-refresh-token
+    ImageUpload:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ImageUploadInput'
+          examples:
+            photo:
+              value:
+                contentType: image/jpeg
+                sizeBytes: 187004
+                fileName: jacket.jpg
+                sourceType: wardrobe_photo
+    SignImageReads:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SignImageReadsInput'
+          examples:
+            single:
+              value:
+                assetIds:
+                  - asset_jacket
+    CreateWardrobeItem:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CreateWardrobeItemInput'
+          examples:
+            photo:
+              value:
+                primaryAssetId: asset_jacket
+                title: 黑色夹克
+                category: outerwear
+                color: 黑色
+                size: M
+                sceneTags:
+                  - 通勤
+                  - 下雨
+    UpdateWardrobeItem:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UpdateWardrobeItemInput'
+          examples:
+            unavailable:
+              value:
+                wearability: unavailable
+    Measurements:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Measurements'
+          examples:
+            jacket:
+              value:
+                items:
+                  - dimension: chest
+                    value: 57
+                    unit: cm
+                    basis: garment
+                    form: flat_width
+    OutfitSuggestion:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OutfitSuggestionInput'
+          examples:
+            generate:
+              value:
+                occasion: 通勤
+                manualConditions:
+                  - 下雨
+                  - 需要步行
+            replaceShoes:
+              value:
+                occasion: 通勤
+                manualConditions:
+                  - 下雨
+                  - 需要步行
+                slots:
+                  - position: top
+                    source:
+                      type: wardrobe
+                      itemId: item_shirt
+                    locked: false
+                  - position: bottom
+                    source:
+                      type: wardrobe
+                      itemId: item_pants
+                    locked: true
+                  - position: shoes
+                    source:
+                      type: wardrobe
+                      itemId: item_sneakers
+                    locked: false
+                replacePosition: shoes
+    SaveOutfit:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SaveOutfitInput'
+          examples:
+            dailyOutfit:
+              value:
+                occasion: 通勤
+                manualConditions:
+                  - 下雨
+                  - 需要步行
+                slots:
+                  - position: top
+                    source:
+                      type: wardrobe
+                      itemId: item_shirt
+                    locked: false
+                  - position: bottom
+                    source:
+                      type: wardrobe
+                      itemId: item_pants
+                    locked: true
+                  - position: shoes
+                    source:
+                      type: wardrobe
+                      itemId: item_sneakers
+                    locked: false
+            purchasePreview:
+              value:
+                occasion: 通勤
+                manualConditions:
+                  - 下雨
+                  - 需要步行
+                slots:
+                  - position: outerwear
+                    source:
+                      type: candidate
+                      candidateId: candidate_jacket
+                    locked: true
+                  - position: bottom
+                    source:
+                      type: wardrobe
+                      itemId: item_pants
+                    locked: true
+                  - position: shoes
+                    source:
+                      type: wardrobe
+                      itemId: item_sneakers
+                    locked: false
+    UpdateSlot:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UpdateSlotInput'
+          examples:
+            replaceShoes:
+              value:
+                version: 1
+                source:
+                  type: wardrobe
+                  itemId: item_rain_shoes
+            lockShoes:
+              value:
+                version: 1
+                locked: true
+    CreateCandidate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CreateCandidateInput'
+          examples:
+            link:
+              value:
+                title: 黑色夹克
+                category: outerwear
+                sourceUrl: https://shop.example/jacket
+                spec:
+                  variantId: variant_black_m
+            screenshot:
+              value:
+                title: 黑色夹克
+                category: outerwear
+                screenshotAssetId: asset_candidate
+    UpdateCandidate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UpdateCandidateInput'
+          examples:
+            selectVariant:
+              value:
+                spec:
+                  variantId: variant_black_m
+    SizeComparison:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SizeComparisonInput'
+          examples:
+            jacket:
+              value:
+                itemId: item_jacket
+                variantId: variant_black_m
+    PriceComparison:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PriceComparisonInput'
+          examples:
+            eligibleCoupons:
+              value:
+                variantId: variant_black_m
+                couponMode: eligible_only
+    InvalidateQuote:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/InvalidateQuoteInput'
+          examples:
+            invalidLink:
+              value:
+                status: invalid
+                reason: 已人工核对，商品链接失效。
+    Feedback:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FeedbackInput'
+          examples:
+            pants:
+              value:
+                version: 1
+                text: 裤脚蹭地
+                positions:
+                  - bottom
+  responses:
+    Error:
+      description: 请求失败。客户端依 HTTP 状态和 error.code 分流，带 requestId 定位问题。
+      headers:
+        Retry-After:
+          description: HTTP 429 时返回建议等待秒数。
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            validationError:
+              value:
+                success: false
+                requestId: req_invalid_input
+                data: null
+                error:
+                  code: VALIDATION_ERROR
+                  message: 请求字段有误
+                  details:
+                    fields:
+                      - field: category
+                        message: 请选择支持的衣物分类。
+            invalidToken:
+              value:
+                success: false
+                requestId: req_example
+                data: null
+                error:
+                  code: TOKEN_EXPIRED
+                  message: 会话已过期
+            privateResource:
+              value:
+                success: false
+                requestId: req_example
+                data: null
+                error:
+                  code: RESOURCE_NOT_FOUND
+                  message: 资源不存在
+            uploadAlreadyCompleted:
+              value:
+                success: false
+                requestId: req_example
+                data: null
+                error:
+                  code: UPLOAD_ALREADY_COMPLETED
+                  message: 图片已完成上传
+                  details:
+                    assetId: asset_jacket
+            outfitConflict:
+              value:
+                success: false
+                requestId: req_example
+                data: null
+                error:
+                  code: OUTFIT_VERSION_CONFLICT
+                  message: 搭配已更新，请重新读取
+                  details:
+                    currentVersion: 2
+            userSyncFailed:
+              value:
+                success: false
+                requestId: req_example
+                data: null
+                error:
+                  code: USER_SYNC_FAILED
+                  message: 暂时无法同步账号，请稍后重试
+    Session:
+      description: 注册结果
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RegisterResult'
+          examples:
+            active:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  tokenType: Bearer
+                  accessToken: example-access-token
+                  refreshToken: example-refresh-token
+                  expiresIn: 3600
+                  confirmationRequired: false
+                  user:
+                    userId: user_01
+                    email: buyer@example.com
+                    displayName: 小唐
+                    role: member
+                error: null
+            confirmationPending:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  tokenType: Bearer
+                  accessToken: null
+                  refreshToken: null
+                  expiresIn: null
+                  confirmationRequired: true
+                  user:
+                    userId: user_01
+                    email: buyer@example.com
+                    displayName: 小唐
+                    role: member
+                error: null
+    ActiveSession:
+      description: 有效会话
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ActiveSession'
+          examples:
+            active:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  tokenType: Bearer
+                  accessToken: example-access-token
+                  refreshToken: example-refresh-token
+                  expiresIn: 3600
+                  confirmationRequired: false
+                  user:
+                    userId: user_01
+                    email: buyer@example.com
+                    displayName: 小唐
+                    role: member
+                error: null
+    LoggedOut:
+      description: 当前会话已退出
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/LoggedOut'
+          examples:
+            success:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  loggedOut: true
+                error: null
+    CurrentUser:
+      description: 当前用户
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CurrentUser'
+          examples:
+            member:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  userId: user_01
+                  email: buyer@example.com
+                  displayName: 小唐
+                  role: member
+                error: null
+    PublicExamples:
+      description: 公开示例
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PublicExampleList'
+          examples:
+            commute:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  items:
+                    - exampleId: example_commute
+                      title: 雨天通勤
+                      occasion: 通勤
+                      slots:
+                        - position: shoes
+                          title: 防泼水运动鞋
+                          imageUrl: https://assets.example/public/shoes.webp
+                error: null
+    UploadTicket:
+      description: 已准备私有直传地址
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/UploadTicket'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  assetId: asset_jacket
+                  uploadStatus: pending_upload
+                  maxUploadBytes: 15728640
+                  uploadTarget:
+                    method: PUT
+                    uploadUrl: https://storage.example/dresswell/upload/jacket?token=example
+                    headers:
+                      Content-Type: image/jpeg
+                    expiresAt: '2026-12-07T10:10:00Z'
+                error: null
+    CompletedImage:
+      description: 私有图片已上传
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CompletedImage'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  assetId: asset_jacket
+                  uploadStatus: uploaded
+                  imageRef:
+                    assetId: asset_jacket
+                    signedUrl: https://storage.example/dresswell/jacket?token=example
+                    expiresAt: '2026-12-07T10:10:00Z'
+                error: null
+    SignedImages:
+      description: 有效的短期私有读图地址
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SignedImageList'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  items:
+                    - assetId: asset_jacket
+                      signedUrl: https://storage.example/dresswell/jacket?token=example
+                      expiresAt: '2026-12-07T10:10:00Z'
+                error: null
+    WardrobePage:
+      description: 衣橱列表
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WardrobePage'
+          examples:
+            wardrobe:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  total: 1
+                  limit: 20
+                  offset: 0
+                  items:
+                    - itemId: item_jacket
+                      title: 黑色夹克
+                      category: outerwear
+                      brand: null
+                      color: 黑色
+                      size: M
+                      sceneTags:
+                        - 通勤
+                        - 下雨
+                      notes: null
+                      status: active
+                      wearability: wearable
+                      image:
+                        assetId: asset_jacket
+                        signedUrl: https://storage.example/dresswell/jacket?token=example
+                        expiresAt: '2026-12-07T10:10:00Z'
+                      createdAt: '2026-12-07T10:00:00Z'
+                      updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+            wearableShoes:
+              value:
+                success: true
+                requestId: req_wearable_shoes
+                data:
+                  total: 1
+                  limit: 20
+                  offset: 0
+                  items:
+                    - itemId: item_sneakers
+                      title: 防泼水运动鞋
+                      category: shoes
+                      brand: null
+                      color: 白色
+                      size: '38'
+                      sceneTags:
+                        - 通勤
+                        - 下雨
+                      notes: null
+                      status: active
+                      wearability: wearable
+                      image: null
+                      createdAt: '2026-12-07T10:00:00Z'
+                      updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    WardrobeItem:
+      description: 衣物详情
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WardrobeItem'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  itemId: item_jacket
+                  title: 黑色夹克
+                  category: outerwear
+                  brand: null
+                  color: 黑色
+                  size: M
+                  sceneTags:
+                    - 通勤
+                    - 下雨
+                  notes: null
+                  status: active
+                  wearability: wearable
+                  image:
+                    assetId: asset_jacket
+                    signedUrl: https://storage.example/dresswell/jacket?token=example
+                    expiresAt: '2026-12-07T10:10:00Z'
+                  createdAt: '2026-12-07T10:00:00Z'
+                  updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    Measurements:
+      description: 衣物尺寸
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Measurements'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  items:
+                    - dimension: chest
+                      value: 57
+                      unit: cm
+                      basis: garment
+                      form: flat_width
+                error: null
+    OutfitSuggestion:
+      description: 建议组合及缺项
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OutfitSuggestion'
+          examples:
+            dailyOutfit:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  slots:
+                    - position: top
+                      source:
+                        type: wardrobe
+                        itemId: item_shirt
+                      locked: false
+                      snapshot:
+                        title: 长袖衬衫
+                        category: top
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: bottom
+                      source:
+                        type: wardrobe
+                        itemId: item_pants
+                      locked: true
+                      snapshot:
+                        title: 深色牛仔裤
+                        category: bottom
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: shoes
+                      source:
+                        type: wardrobe
+                        itemId: item_sneakers
+                      locked: false
+                      snapshot:
+                        title: 防泼水运动鞋
+                        category: shoes
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                  reasons:
+                    - 沿用已锁定的牛仔裤，选择已标记适合步行和雨天的鞋。
+                  missing: []
+                error: null
+            noReplacement:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  slots:
+                    - position: top
+                      source:
+                        type: wardrobe
+                        itemId: item_shirt
+                      locked: false
+                      snapshot:
+                        title: 长袖衬衫
+                        category: top
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: bottom
+                      source:
+                        type: wardrobe
+                        itemId: item_pants
+                      locked: true
+                      snapshot:
+                        title: 深色牛仔裤
+                        category: bottom
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: shoes
+                      source:
+                        type: wardrobe
+                        itemId: item_sneakers
+                      locked: false
+                      snapshot:
+                        title: 防泼水运动鞋
+                        category: shoes
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                  reasons: []
+                  missing:
+                    - position: shoes
+                      reason: 当前衣橱没有可用的替代鞋履。
+                error: null
+    Outfit:
+      description: 已保存搭配
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Outfit'
+          examples:
+            dailyOutfit:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  outfitId: outfit_01
+                  occasion: 通勤
+                  manualConditions:
+                    - 下雨
+                    - 需要步行
+                  version: 1
+                  previews: []
+                  savedAt: '2026-12-07T10:00:00Z'
+                  updatedAt: '2026-12-07T10:00:00Z'
+                  slots:
+                    - position: top
+                      source:
+                        type: wardrobe
+                        itemId: item_shirt
+                      locked: false
+                      snapshot:
+                        title: 长袖衬衫
+                        category: top
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: bottom
+                      source:
+                        type: wardrobe
+                        itemId: item_pants
+                      locked: true
+                      snapshot:
+                        title: 深色牛仔裤
+                        category: bottom
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: shoes
+                      source:
+                        type: wardrobe
+                        itemId: item_sneakers
+                      locked: false
+                      snapshot:
+                        title: 防泼水运动鞋
+                        category: shoes
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                error: null
+            purchasePreview:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  outfitId: outfit_01
+                  occasion: 通勤
+                  manualConditions:
+                    - 下雨
+                    - 需要步行
+                  version: 1
+                  previews: []
+                  savedAt: '2026-12-07T10:00:00Z'
+                  updatedAt: '2026-12-07T10:00:00Z'
+                  slots:
+                    - position: outerwear
+                      source:
+                        type: candidate
+                        candidateId: candidate_jacket
+                      locked: true
+                      snapshot:
+                        title: 黑色夹克
+                        category: outerwear
+                        color: 黑色
+                        size: M
+                        candidateSpec:
+                          variantId: variant_black_m
+                          styleCode: DW-JACKET-012
+                          color: 黑色
+                          size: M
+                          verification: verified
+                      image: null
+                      availability: candidate
+                      candidateState: saved_candidate
+                    - position: bottom
+                      source:
+                        type: wardrobe
+                        itemId: item_pants
+                      locked: true
+                      snapshot:
+                        title: 深色牛仔裤
+                        category: bottom
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                    - position: shoes
+                      source:
+                        type: wardrobe
+                        itemId: item_sneakers
+                      locked: false
+                      snapshot:
+                        title: 防泼水运动鞋
+                        category: shoes
+                        color: null
+                        size: null
+                      image: null
+                      availability: wearable
+                error: null
+    OutfitPage:
+      description: 已保存搭配摘要
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OutfitPage'
+          examples:
+            list:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  total: 1
+                  limit: 20
+                  offset: 0
+                  items:
+                    - outfitId: outfit_01
+                      occasion: 通勤
+                      version: 1
+                      previews: []
+                      savedAt: '2026-12-07T10:00:00Z'
+                      updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    Candidate:
+      description: 候选详情
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Candidate'
+          examples:
+            saved:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  candidateId: candidate_jacket
+                  title: 黑色夹克
+                  category: outerwear
+                  sourceUrl: https://shop.example/jacket
+                  screenshot: null
+                  spec:
+                    variantId: variant_black_m
+                    styleCode: DW-JACKET-012
+                    color: 黑色
+                    size: M
+                    verification: verified
+                  state: saved_candidate
+                  linkedWardrobeItemId: null
+                  createdAt: '2026-12-07T10:00:00Z'
+                  updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+            pending:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  candidateId: candidate_jacket
+                  title: 黑色夹克
+                  category: outerwear
+                  sourceUrl: https://shop.example/jacket
+                  screenshot: null
+                  spec:
+                    variantId: variant_black_m
+                    styleCode: DW-JACKET-012
+                    color: 黑色
+                    size: M
+                    verification: verified
+                  state: pending_delivery
+                  linkedWardrobeItemId: null
+                  createdAt: '2026-12-07T10:00:00Z'
+                  updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    CandidatePage:
+      description: 候选列表
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CandidatePage'
+          examples:
+            list:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  total: 1
+                  limit: 20
+                  offset: 0
+                  items:
+                    - candidateId: candidate_jacket
+                      title: 黑色夹克
+                      category: outerwear
+                      sourceUrl: https://shop.example/jacket
+                      screenshot: null
+                      spec:
+                        variantId: variant_black_m
+                        styleCode: DW-JACKET-012
+                        color: 黑色
+                        size: M
+                        verification: verified
+                      state: saved_candidate
+                      linkedWardrobeItemId: null
+                      createdAt: '2026-12-07T10:00:00Z'
+                      updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    ProductSearch:
+      description: 匹配的款号及商品
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ProductSearch'
+          examples:
+            found:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  styleCode: DW-JACKET-012
+                  total: 1
+                  limit: 20
+                  offset: 0
+                  items:
+                    - productId: product_jacket
+                      brand: 示例品牌
+                      styleCode: DW-JACKET-012
+                      title: 黑色夹克
+                      category: outerwear
+                error: null
+            empty:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  styleCode: DW-NOT-FOUND
+                  total: 0
+                  limit: 20
+                  offset: 0
+                  items: []
+                error: null
+    Product:
+      description: 商品及可选规格
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Product'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  productId: product_jacket
+                  brand: 示例品牌
+                  styleCode: DW-JACKET-012
+                  title: 黑色夹克
+                  category: outerwear
+                  variants:
+                    - variantId: variant_black_m
+                      color: 黑色
+                      size: M
+                error: null
+    SizeComparison:
+      description: 逐维度尺码对照结果
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SizeComparison'
+          examples:
+            jacket:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  itemId: item_jacket
+                  variantId: variant_black_m
+                  dimensions:
+                    - dimension: chest
+                      status: comparable
+                      reference:
+                        dimension: chest
+                        value: 57
+                        unit: cm
+                        basis: garment
+                        form: flat_width
+                      target:
+                        dimension: chest
+                        value: 114
+                        unit: cm
+                        basis: garment
+                        form: circumference
+                      deltaCm: 0
+                      reason: 平铺胸宽 57 cm 换算为胸围 114 cm。
+                    - dimension: shoulder
+                      status: missing
+                      reference: null
+                      target: null
+                      deltaCm: null
+                      reason: 缺少肩宽数据。
+                  tryOnNotes:
+                    - 叠穿效果建议试穿确认。
+                error: null
+    PriceComparison:
+      description: 指定规格的报价及降级状态
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PriceComparison'
+          examples:
+            crossPlatform:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  variantId: variant_black_m
+                  mode: cross_platform
+                  couponMode: eligible_only
+                  validPlatformCount: 2
+                  evidenceMode: acceptance_fixture
+                  evaluatedAt: '2026-12-07T10:00:00Z'
+                  validQuotes:
+                    - variantId: variant_black_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_b
+                      platform: platform-b
+                      shopName: 平台 B 示例店
+                      sourceUrl: https://b.example/jacket
+                      listPriceMinor: 16900
+                      discountMinor: 1000
+                      shippingMinor: 0
+                      payableMinor: 15900
+                      couponEligibility: eligible
+                      couponCondition: 已验证本账号可用满减券
+                      exclusionReasons: []
+                    - variantId: variant_black_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_a
+                      platform: platform-a
+                      shopName: 平台 A 示例店
+                      sourceUrl: https://a.example/jacket
+                      listPriceMinor: 15900
+                      discountMinor: 0
+                      shippingMinor: 800
+                      payableMinor: 16700
+                      couponEligibility: not_applicable
+                      couponCondition: null
+                      exclusionReasons: []
+                  excludedQuotes:
+                    - variantId: variant_gray_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_wrong
+                      platform: platform-a
+                      shopName: 平台 A 示例店
+                      sourceUrl: https://a.example/gray-jacket
+                      listPriceMinor: 13900
+                      discountMinor: 0
+                      shippingMinor: 800
+                      payableMinor: null
+                      couponEligibility: not_applicable
+                      couponCondition: null
+                      exclusionReasons:
+                        - variant_mismatch
+                error: null
+            singlePlatform:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  variantId: variant_black_m
+                  mode: single_platform
+                  couponMode: eligible_only
+                  validPlatformCount: 1
+                  evidenceMode: acceptance_fixture
+                  evaluatedAt: '2026-12-07T10:00:00Z'
+                  validQuotes:
+                    - variantId: variant_black_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_a
+                      platform: platform-a
+                      shopName: 平台 A 示例店
+                      sourceUrl: https://a.example/jacket
+                      listPriceMinor: 15900
+                      discountMinor: 0
+                      shippingMinor: 800
+                      payableMinor: 16700
+                      couponEligibility: not_applicable
+                      couponCondition: null
+                      exclusionReasons: []
+                  excludedQuotes:
+                    - variantId: variant_black_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_b
+                      platform: platform-b
+                      shopName: 平台 B 示例店
+                      sourceUrl: https://b.example/jacket
+                      listPriceMinor: 16900
+                      discountMinor: 1000
+                      shippingMinor: null
+                      payableMinor: null
+                      couponEligibility: eligible
+                      couponCondition: 已验证本账号可用满减券
+                      exclusionReasons:
+                        - shipping_unverified
+                    - variantId: variant_gray_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_wrong
+                      platform: platform-a
+                      shopName: 平台 A 示例店
+                      sourceUrl: https://a.example/gray-jacket
+                      listPriceMinor: 13900
+                      discountMinor: 0
+                      shippingMinor: 800
+                      payableMinor: null
+                      couponEligibility: not_applicable
+                      couponCondition: null
+                      exclusionReasons:
+                        - variant_mismatch
+                error: null
+            noValidQuotes:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  variantId: variant_black_m
+                  mode: no_valid_quotes
+                  couponMode: eligible_only
+                  validPlatformCount: 0
+                  evidenceMode: acceptance_fixture
+                  evaluatedAt: '2026-12-07T10:00:00Z'
+                  validQuotes: []
+                  excludedQuotes:
+                    - variantId: variant_black_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_b
+                      platform: platform-b
+                      shopName: 平台 B 示例店
+                      sourceUrl: https://b.example/jacket
+                      listPriceMinor: 16900
+                      discountMinor: 1000
+                      shippingMinor: null
+                      payableMinor: null
+                      couponEligibility: eligible
+                      couponCondition: 已验证本账号可用满减券
+                      exclusionReasons:
+                        - shipping_unverified
+                    - variantId: variant_gray_m
+                      currency: CNY
+                      inventory: in_stock
+                      status: active
+                      evidence: simulated
+                      verifiedAt: '2026-12-07T10:00:00Z'
+                      validUntil: '2026-12-08T10:00:00Z'
+                      quoteId: quote_wrong
+                      platform: platform-a
+                      shopName: 平台 A 示例店
+                      sourceUrl: https://a.example/gray-jacket
+                      listPriceMinor: 13900
+                      discountMinor: 0
+                      shippingMinor: 800
+                      payableMinor: null
+                      couponEligibility: not_applicable
+                      couponCondition: null
+                      exclusionReasons:
+                        - variant_mismatch
+                error: null
+    QuoteMaintenance:
+      description: 报价详情及维护历史
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QuoteMaintenance'
+          examples:
+            invalidated:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  quote:
+                    quoteId: quote_a
+                    variantId: variant_black_m
+                    platform: platform-a
+                    shopName: 平台 A 示例店
+                    sourceUrl: https://a.example/jacket
+                    currency: CNY
+                    listPriceMinor: 15900
+                    inventory: in_stock
+                    status: invalid
+                    evidence: simulated
+                    verifiedAt: '2026-12-07T10:00:00Z'
+                    validUntil: '2026-12-08T10:00:00Z'
+                  history:
+                    - changeId: change_01
+                      fromStatus: active
+                      toStatus: invalid
+                      reason: 已人工核对，商品链接失效。
+                      changedAt: '2026-12-07T10:00:00Z'
+                error: null
+    KeepResult:
+      description: 留用并入橱完成
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/KeepResult'
+          examples:
+            kept:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  candidate:
+                    candidateId: candidate_jacket
+                    title: 黑色夹克
+                    category: outerwear
+                    sourceUrl: https://shop.example/jacket
+                    screenshot: null
+                    spec:
+                      variantId: variant_black_m
+                      styleCode: DW-JACKET-012
+                      color: 黑色
+                      size: M
+                      verification: verified
+                    state: kept
+                    linkedWardrobeItemId: item_jacket
+                    createdAt: '2026-12-07T10:00:00Z'
+                    updatedAt: '2026-12-07T10:00:00Z'
+                  wardrobeItem:
+                    itemId: item_jacket
+                    title: 黑色夹克
+                    category: outerwear
+                    brand: null
+                    color: 黑色
+                    size: M
+                    sceneTags:
+                      - 通勤
+                      - 下雨
+                    notes: null
+                    status: active
+                    wearability: wearable
+                    image:
+                      assetId: asset_jacket
+                      signedUrl: https://storage.example/dresswell/jacket?token=example
+                      expiresAt: '2026-12-07T10:10:00Z'
+                    createdAt: '2026-12-07T10:00:00Z'
+                    updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    ReturnResult:
+      description: 退货已登记
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ReturnResult'
+          examples:
+            beforeKeeping:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  candidate:
+                    candidateId: candidate_jacket
+                    title: 黑色夹克
+                    category: outerwear
+                    sourceUrl: https://shop.example/jacket
+                    screenshot: null
+                    spec:
+                      variantId: variant_black_m
+                      styleCode: DW-JACKET-012
+                      color: 黑色
+                      size: M
+                      verification: verified
+                    state: returned
+                    linkedWardrobeItemId: null
+                    createdAt: '2026-12-07T10:00:00Z'
+                    updatedAt: '2026-12-07T10:00:00Z'
+                  wardrobeItem: null
+                error: null
+            afterKeeping:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  candidate:
+                    candidateId: candidate_jacket
+                    title: 黑色夹克
+                    category: outerwear
+                    sourceUrl: https://shop.example/jacket
+                    screenshot: null
+                    spec:
+                      variantId: variant_black_m
+                      styleCode: DW-JACKET-012
+                      color: 黑色
+                      size: M
+                      verification: verified
+                    state: returned
+                    linkedWardrobeItemId: item_jacket
+                    createdAt: '2026-12-07T10:00:00Z'
+                    updatedAt: '2026-12-07T10:00:00Z'
+                  wardrobeItem:
+                    itemId: item_jacket
+                    title: 黑色夹克
+                    category: outerwear
+                    brand: null
+                    color: 黑色
+                    size: M
+                    sceneTags:
+                      - 通勤
+                      - 下雨
+                    notes: null
+                    status: active
+                    wearability: returned
+                    image:
+                      assetId: asset_jacket
+                      signedUrl: https://storage.example/dresswell/jacket?token=example
+                      expiresAt: '2026-12-07T10:10:00Z'
+                    createdAt: '2026-12-07T10:00:00Z'
+                    updatedAt: '2026-12-07T10:00:00Z'
+                error: null
+    Feedback:
+      description: 已保存反馈
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Feedback'
+          examples:
+            pants:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  feedbackId: feedback_01
+                  outfitId: outfit_01
+                  outfitVersion: 1
+                  text: 裤脚蹭地
+                  items:
+                    - position: bottom
+                      source:
+                        type: wardrobe
+                        itemId: item_pants
+                      snapshot:
+                        title: 深色牛仔裤
+                        category: bottom
+                        color: null
+                        size: null
+                  createdAt: '2026-12-07T10:00:00Z'
+                error: null
+    FeedbackPage:
+      description: 反馈列表
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackPage'
+          examples:
+            list:
+              value:
+                success: true
+                requestId: req_example
+                data:
+                  total: 1
+                  limit: 20
+                  offset: 0
+                  items:
+                    - feedbackId: feedback_01
+                      outfitId: outfit_01
+                      outfitVersion: 1
+                      text: 裤脚蹭地
+                      items:
+                        - position: bottom
+                          source:
+                            type: wardrobe
+                            itemId: item_pants
+                          snapshot:
+                            title: 深色牛仔裤
+                            category: bottom
+                            color: null
+                            size: null
+                      createdAt: '2026-12-07T10:00:00Z'
+                error: null
