@@ -21,8 +21,25 @@ jobs:
       - name: Verify bootstrap readiness gates
         run: |
           bash -n infra/aidap/bootstrap-cloud.sh
+          bash -n infra/aidap/install-volc-clis.sh
           bash -n infra/aidap/readiness.sh
           python3 infra/aidap/tests/test-readiness.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify the deployment CLI accepts an explicit workspace
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          export npm_config_prefix="$scratch/npm" VE_INSTALL_DIR="$scratch/ve"
+          export PATH="$npm_config_prefix/bin:$PATH"
+          bash infra/aidap/install-volc-clis.sh
+          mkdir "$scratch/unlinked"
+          byted-supabase-cli branches list --workspace-id example-workspace \
+            --region cn-beijing --workdir "$scratch/unlinked" -o json --help >"$scratch/help.txt"
+          grep -F -- '--workspace-id' "$scratch/help.txt"
 
       - uses: denoland/setup-deno@v2
         with:
