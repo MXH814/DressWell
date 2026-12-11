@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import shirt from './assets/shirt.webp';
 import jeans from './assets/jeans.webp';
 import type { Outfit, Shoe } from './outfit';
@@ -21,9 +22,9 @@ function Footwear({ sneaker }: { sneaker: boolean }) {
   );
 }
 
-export function Mannequin({ outfit, shoe }: { outfit: Outfit; shoe: Shoe }) {
+export function DisplayForm({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <svg className="mannequin" viewBox="0 0 210 360" role="img" aria-label={'无脸人台，白衬衫、原色牛仔裤和' + shoe.name}>
+    <svg className="mannequin" viewBox="0 0 210 360" role="img" aria-label={label}>
       <defs>
         <linearGradient id="linen"><stop stopColor="#a8947e"/><stop offset=".45" stopColor="#d9c9b6"/><stop offset="1" stopColor="#bbaa94"/></linearGradient>
         <radialGradient id="shadow"><stop stopColor="#665b49" stopOpacity=".27"/><stop offset="1" stopColor="#665b49" stopOpacity="0"/></radialGradient>
@@ -35,12 +36,20 @@ export function Mannequin({ outfit, shoe }: { outfit: Outfit; shoe: Shoe }) {
         <path d="m44 158 9 1 2 18q-1 10-6 7l-7-13z M157 159l9-2 3 14-8 14q-5 1-5-8z"/>
         <path d="M72 299h16v27H72z M122 299h16v27h-16z"/>
       </g>
+      {children}
+    </svg>
+  );
+}
+
+export function Mannequin({ outfit, shoe }: { outfit: Outfit; shoe: Shoe }) {
+  return (
+    <DisplayForm label={'无脸人台，白衬衫、原色牛仔裤和' + shoe.name}>
       <g data-slot="shoes" data-id={outfit.shoeId}>
         <g transform="translate(81 316) scale(-1 1)"><Footwear sneaker={shoe.id === 'sneakers'} /></g>
         <g transform="translate(130 316)"><Footwear sneaker={shoe.id === 'sneakers'} /></g>
       </g>
       <image data-slot="trousers" data-id={outfit.trousersId} href={jeans} x="64" y="156" width="83" height="165" preserveAspectRatio="none"/>
       <image data-slot="top" data-id={outfit.topId} href={shirt} x="41" y="37" width="128" height="137" preserveAspectRatio="none"/>
-    </svg>
+    </DisplayForm>
   );
 }
