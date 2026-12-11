@@ -140,6 +140,7 @@ sequenceDiagram
 
 - **覆盖用例**：`UC-01`（指定规格跨平台比价、待核实展示与降级）、`UC-09`（按款号找同款）、`UC-10`（识别过期与待核实报价）、`UC-17`（数据维护者撤下失效报价及权限边界）、`UC-19`（查价响应时间与 10 秒超时判据）
 - **关联故事卡**：[#14](https://github.com/MXH814/DressWell/issues/14) · [#22](https://github.com/MXH814/DressWell/issues/22) · [#23](https://github.com/MXH814/DressWell/issues/23) · [#30](https://github.com/MXH814/DressWell/issues/30) · [#31](https://github.com/MXH814/DressWell/issues/31)
+- **可编辑图源**：[指定规格比价顺序图](price-comparison-sequence.mmd)
 
 ```mermaid
 sequenceDiagram
@@ -175,7 +176,7 @@ sequenceDiagram
 
         alt 有效报价覆盖 >=2 个不同平台 (跨平台通过)
             PS-->>App: 返回跨平台有序列表 (如平台 B 159 元 -> 平台 A 167 元)、来源/核验时间及异常/待核实分区
-            App-->>U: 标为「跨平台比较」，优先突出当前最低到手价并完整呈现有效排序与来源 (UC-19 计时终点)；其余报价及已失效/待核实项（含可核实标价与具体待确认项）按分区或折叠展示
+            App-->>U: 标为「跨平台比较」，优先突出当前最低到手价并完整呈现有效排序与来源 (UC-19 计时终点)；已失效及待核实项另列，可折叠查看可核实标价与具体待确认项
         else 仅 1 个平台有有效报价 (含同平台多店)
             PS-->>App: 返回单平台有效列表 + 降级标记 (同平台多店标为「平台内比价」) + 异常/待核实项
             App-->>U: 展示该平台最低及有效报价、来源与待确认项，并提示「仅一个平台有有效报价，暂无跨平台比较」(UC-19 计时终点)
@@ -214,6 +215,7 @@ sequenceDiagram
 
 - **覆盖用例**：`UC-12`（登记已买待收）、`UC-13`（留用复用原搭配及放弃留用备选）、`UC-14`（路径 A/B 退货保留历史并排除后续推荐）、`UC-16`（保存并回看试穿反馈）
 - **关联故事卡**：[#25](https://github.com/MXH814/DressWell/issues/25) · [#26](https://github.com/MXH814/DressWell/issues/26) · [#27](https://github.com/MXH814/DressWell/issues/27) · [#29](https://github.com/MXH814/DressWell/issues/29)
+- **可编辑图源**：[留用、退货与试穿反馈顺序图](keep-return-sequence.mmd)
 - **范围说明**：本图中的 `UC-15` 仅验证两条退货路径后的可穿单品过滤排除；日常搭配的手填场合与条件、推荐理由及缺项提示由 [SRS](../docs/requirements-srs.md) 与 [类图](class-diagram.md) 中的 `StylingRequest` 承接。
 
 ```mermaid
@@ -234,14 +236,13 @@ sequenceDiagram
     alt 决定留用：确认留用并复用买前资料与搭配 (UC-13)
         U->>App: 点击「确认留用」
         App->>CS: 提交留用指令 (candidateId)
-        CS->>WS: 复用原图片、已核实款号和色码，登记可穿的 WardrobeItem
-        alt 入橱登记或候选状态绑定保存失败
-            WS-->>CS: 返回保存失败 (或状态更新失败)
-            CS-->>App: 保留原 pending_delivery 状态与原搭配，不产生半成品记录
-            App-->>U: 提示留用保存失败，可重试
-        else 入橱、候选状态与关联均保存成功
-            WS-->>CS: 返回关联的衣橱单品标识
-            CS->>CS: 候选置为 kept 并绑定衣橱单品，保留原 candidateId
+        CS->>CS: 开启留用事务
+        CS->>WS: 在事务内复用原图片和已核实规格，登记可穿的 WardrobeItem
+        WS-->>CS: 返回新单品标识或写入失败
+        opt 单品写入成功
+            CS->>CS: 候选置为 kept 并关联衣橱单品，保留原 candidateId 后提交
+        end
+        alt 留用事务提交成功
             CS-->>App: 返回留用成功
             U->>App: 打开原搭配
             App->>WS: 按原 outfitId 读取整套搭配
@@ -249,14 +250,17 @@ sequenceDiagram
             CS-->>WS: 返回关联和原规格
             WS-->>App: 返回原搭配、同一图片及规格
             App-->>U: 展示原搭配及整套单品，无需重新录入
+        else 写入或提交失败
+            CS->>CS: 确认回滚，保留原 pending_delivery 和原搭配
+            CS-->>App: 回滚完成后返回留用失败
+            App-->>U: 提示留用保存失败，可重试
         end
     else 放弃留用且未登记退货 (UC-13 备选)
         U->>App: 试穿后暂不留用，取消确认或返回
-        App->>CS: 保持原状态 pending_delivery，不新增衣橱单品
-        CS-->>App: 确认原状态、原搭配与未入橱资格均不变
+        Note over App,CS: 取消时无留用或退货请求，保留候选、未入橱资格与原搭配
         App-->>U: 仍显示「已买待收」，候选不进入可穿推荐池
     else 路径 A：已买待收试穿后直接退货 (UC-14 路径 A)
-        U->>App: 点击「办理退货」
+        U->>App: 点击「登记退货」
         App->>CS: 已买待收的候选转为 returned，不新增衣橱单品
         CS-->>App: 退货状态已记录并保留历史
         App-->>U: 展示已退货状态
@@ -270,19 +274,22 @@ sequenceDiagram
     opt 路径 B：确认留用入橱后决定退货 (UC-14 路径 B)
         U->>App: 在衣橱详情中点击「登记退货」
         App->>CS: 登记留用后的退货，核对本人候选及关联单品
-        CS->>WS: 将关联衣橱单品的可穿状态置为「已退货」
-        alt 关联衣橱单品或候选退货状态任一处保存失败
-            WS-->>CS: 返回保存失败
-            CS-->>App: 保持原 kept 状态、原衣橱状态与原搭配一致
-            App-->>U: 提示退货登记失败，可重试
-        else 两处均保存为已退货
-            WS-->>CS: 确认关联衣橱单品已停用
-            CS->>CS: 同步候选状态为 returned，保留历史关联
-            CS-->>App: 退货登记成功
+        CS->>CS: 开启退货事务
+        CS->>WS: 在事务内将关联单品的 wearability 标为「已退货」
+        WS-->>CS: 返回衣橱状态写入结果
+        opt 衣橱状态写入成功
+            CS->>CS: 候选置为 returned，保留历史关联后提交
+        end
+        alt 退货事务提交成功
+            CS-->>App: 返回退货登记成功
             U->>App: 请求按场合生成日常搭配 (UC-15)
             App->>WS: 查询可穿单品生成方案
             WS-->>App: 返回由当前可穿衣物组成的搭配，退货单品被排除
             App-->>U: 展示可穿搭配方案
+        else 写入或提交失败
+            CS->>CS: 确认回滚，保留原 kept、衣橱状态、关联及原搭配
+            CS-->>App: 回滚完成后返回退货登记失败
+            App-->>U: 提示退货登记失败，可重试
         end
     end
 
@@ -301,7 +308,7 @@ sequenceDiagram
 
 1. **与当前移动端交互原型的一致性**：本稿三幅顺序图已与第 4 课前组内体验的移动端试搭间原型对齐——试搭页围绕「上装／下装／鞋履」切换、单品锁定替换与按需查看尺码对照，底部一键跳转比价；比价页优先呈现目标规格的当前最低到手价，其余有效报价、优惠券开关与已排除报价按需展开，并衔接「登记已买待收 → 留用入橱 / 退货」闭环。
 2. **群内新讨论功能（待按变更流程评估，不越出 SRS v1.0 基线）**：2026-12-03 组内讨论提出后续可补充 **「个人中心（昵称与基础设置）」「身高／体重等身体参数录入」及「基于参数生成 2D 静态人物／卡通上身试穿效果」**。按已发布的 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)，身材档案选码与虚拟试衣当前属于后续延后项，本次第 4 课互查稿严格对齐 SRS v1.0 范围，不擅自扩写基线；后续如需纳入增量开发，将由团队通过 [需求变更入口 #47](https://github.com/MXH814/DressWell/issues/47) 提交变更申请，评审通过后再同步更新 SRS、类图与顺序图。
-3. **独立图源**：购前试搭与断网恢复的[图 1 源码](try-on-sequence.mmd)已关联到[需求追溯矩阵](../docs/requirements-traceability.md)。图 2 和图 3 的源码仍在本文对应的 Mermaid 块中。
+3. **独立图源**：[图 1 购前试搭与断网恢复](try-on-sequence.mmd)、[图 2 指定规格比价](price-comparison-sequence.mmd)、[图 3 留用、退货与试穿反馈](keep-return-sequence.mmd)。各用例对应的图号与阶段见[需求追溯矩阵](../docs/requirements-traceability.md)。
 
 ---
 
