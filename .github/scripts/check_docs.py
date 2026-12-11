@@ -21,7 +21,7 @@ root = Path(__file__).resolve().parents[2]
 required = ["README.md", "docs/course.md", "docs/research-plan.md"]
 errors = [f"Missing document: {name}" for name in required if not (root / name).is_file()]
 for document in root.rglob("*.md"):
-    if ".git" in document.relative_to(root).parts:
+    if {".git", "node_modules"}.intersection(document.relative_to(root).parts):
         continue
     content = document.read_text(encoding="utf-8")
     if not content.strip():
