@@ -1,0 +1,32 @@
+name: 缺陷
+description: 创建缺陷并填写验收信息
+title: '缺陷｜'
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: 请在右侧设置 Assignees 和 Milestone，提交前隐去个人信息与密钥。
+  - type: textarea
+    id: field-1
+    attributes:
+      label: 环境与复现步骤
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: field-4
+    attributes:
+      label: 影响范围与回归验证
+    validations:
+      required: true
