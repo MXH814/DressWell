@@ -2,8 +2,12 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from policy import api, issue_errors, links, milestone, pages
+
+POLL_SECONDS = 20
+MAX_WAIT_SECONDS = 30 * 60
 
 
 def inherit(pr, task):
@@ -12,15 +16,43 @@ def inherit(pr, task):
 
 
 def refresh(pr):
+    """Wait for the latest matching check, then revalidate its target before rerunning."""
+    number = pr["number"]
     sha = pr["head"]["sha"]
-    runs = api(f"actions/workflows/check.yml/runs?event=pull_request&head_sha={sha}&per_page=100")
-    for run in runs["workflow_runs"]:
-        if not any(p["number"] == pr["number"] for p in run["pull_requests"]):
-            continue
+    path = f"actions/workflows/check.yml/runs?event=pull_request&head_sha={sha}&per_page=100"
+    # An active run may already have read the old Issue data. Never rerun an
+    # older completed attempt while a newer attempt is queued or running.
+    for elapsed in range(0, MAX_WAIT_SECONDS + 1, POLL_SECONDS):
+        if elapsed:
+            time.sleep(POLL_SECONDS)
+        run = next(
+            (
+                r
+                for r in api(path)["workflow_runs"]
+                if any(p["number"] == number for p in r["pull_requests"])
+            ),
+            None,
+        )
+        if run is None:
+            # Allow the initial PR check a minute to appear in the runs API.
+            if elapsed < 60:
+                continue
+            raise RuntimeError(f"No matching check for PR #{number}. Check the PR in Actions.")
         if run["status"] == "completed":
-            api(f"actions/runs/{run['id']}/rerun", {}, "POST")
+            break
+    else:
+        raise TimeoutError(f"Check still active for PR #{number}. Retry the metadata workflow.")
+
+    current = api(f"pulls/{number}")
+    if (
+        current["state"] != "open"
+        or current["head"]["sha"] != sha
+        or current["base"]["ref"] != pr["base"]["ref"]
+        or links(current["body"]) != links(pr["body"])
+    ):
+        print(f"PR #{number} changed. Skipping obsolete run {run['id']}.")
         return
-    print(f"::warning::No matching PR run for #{pr['number']}. Check the PR manually.")
+    api(f"actions/runs/{run['id']}/rerun", {}, "POST")
 
 
 def inspect_issue(issue):
