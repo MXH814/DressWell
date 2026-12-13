@@ -29,22 +29,28 @@ def inspect_issue(issue):
     marked = any(label["name"] == "needs-info" for label in issue["labels"])
     if errors and not marked:
         api(path + "/labels", {"labels": ["needs-info"]})
-    if errors:
-        marker = "<!-- dresswell-issue-check -->"
-        if not any(
-            c["user"]["login"] == "github-actions[bot]" and marker in c["body"]
-            for c in pages(path + "/comments")
-        ):
-            api(
-                path + "/comments",
-                {
-                    "body": marker
-                    + "\n请补充以下任务信息，补齐后自动移除 needs-info 标签。\n\n- "
-                    + "\n- ".join(errors)
-                },
-            )
-    elif marked:
+    if not errors and marked:
         api(path + "/labels/needs-info", method="DELETE")
+    marker = "<!-- dresswell-issue-check -->"
+    existing = next(
+        (
+            c
+            for c in pages(path + "/comments")
+            if c["user"]["login"] == "github-actions[bot]" and (c["body"] or "").startswith(marker)
+        ),
+        None,
+    )
+    if errors:
+        message = "请补充以下任务信息，补齐后自动移除 needs-info 标签。\n\n- " + "\n- ".join(errors)
+    elif issue["state"] == "open":
+        message = "任务信息已补齐。"
+    else:
+        message = "任务已关闭，停止缺项提示。"
+    body = marker + "\n" + message
+    if existing and existing["body"] != body:
+        api(f"issues/comments/{existing['id']}", {"body": body}, "PATCH")
+    elif not existing and errors:
+        api(path + "/comments", {"body": body})
     for pr in pages("pulls?state=open&base=main"):
         if links(pr["body"]) == [issue["number"]]:
             inherit(pr, issue)

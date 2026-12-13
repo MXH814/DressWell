@@ -14,7 +14,13 @@ BRANCH = re.compile(
     r"(?:feat|fix|docs|test|ci|chore|refactor|perf|build|codex)/([1-9]\d*)-[a-z0-9]+(?:-[a-z0-9]+)*"
 )
 TAGS = {"task", "bug", "documentation", "story", "change-request", "enhancement"}
-CLOSE = re.compile(r"(?im)^[ \t]*(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)[ \t]+#([1-9]\d*)(?!\w)")
+CLOSE = re.compile(
+    r"(?i)(?<![a-z0-9_])(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+"
+    r"(?:(?:MXH814/DressWell)?#|https://github\.com/MXH814/DressWell/issues/)"
+    r"([1-9][0-9]{0,18})(?![a-z0-9_])"
+)
+FENCE = re.compile(r"^(?: {0,3}>[ \t]?)* {0,3}(\x60{3,}|~{3,})(.*)$")
+INLINE = re.compile(r"<!--|(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)")
 HEADINGS = ("关联 Issue 与变更目的", "验证方式与实际结果", "AI 参与与人工把关")
 
 
@@ -40,8 +46,47 @@ def pages(path):
 
 
 def clean(body):
-    text = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
-    return re.sub(r"(?ms)^" + chr(96) * 3 + r".*?^" + chr(96) * 3 + r".*?$", "", text).replace("\r", "")
+    """Keep prose and line boundaries. Code samples and HTML comments are not tasks."""
+    lines = []
+    fence = None
+    comment = False
+    for line in (body or "").splitlines():
+        marker = FENCE.match(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = None
+            lines.append("")
+            continue
+        if not comment and marker and (marker[1][0] == "~" or chr(96) not in marker[2]):
+            fence = marker[1]
+            lines.append("")
+            continue
+        if not comment and (line.startswith("    ") or line.startswith("\t")):
+            lines.append("")
+            continue
+        parts = []
+        pos = 0
+        # Respect source order: a comment opener in sample code must not hide prose.
+        while pos < len(line):
+            if comment:
+                end = line.find("-->", pos)
+                if end == -1:
+                    break
+                pos = end + 3
+                comment = False
+                continue
+            start = INLINE.search(line, pos)
+            if not start:
+                parts.append(line[pos:])
+                break
+            parts.append(line[pos : start.start()])
+            if start[0] == "<!--":
+                comment = True
+            else:
+                parts.append(" ")
+            pos = start.end()
+        lines.append("".join(parts))
+    return "\n".join(lines)
 
 
 def links(body):
@@ -63,11 +108,10 @@ def issue_errors(item):
     tags = {x["name"] for x in item["labels"]}
     if not tags & TAGS:
         errors.append("缺少类型标签（task、bug、documentation、story、change-request 或 enhancement）")
-    if not clean(item.get("body")).strip():
+    body = clean(item.get("body"))
+    if not body.strip():
         errors.append("缺少任务说明")
-    if "story" in tags and not all(
-        k in clean(item["body"]).lower() for k in ("作为", "以便", "given", "when", "then")
-    ):
+    if "story" in tags and not all(k in body.lower() for k in ("作为", "以便", "given", "when", "then")):
         errors.append("故事需写清用户目标、价值和 Given/When/Then")
     return errors
 
@@ -105,6 +149,35 @@ def validate(pr, issue, commits):
     return errors
 
 
+def check_closing_tasks(pr, task):
+    """For PRs into the default branch, check GitHub's own closing list too."""
+    base = pr["base"]
+    if base["ref"] != base["repo"]["default_branch"]:
+        return
+    repo = base["repo"]["full_name"]
+    owner, name = repo.split("/")
+    query = """query($owner:String!, $name:String!, $pr:Int!) {
+      repository(owner:$owner, name:$name) {
+        pullRequest(number:$pr) {
+          closingIssuesReferences(first:2) { nodes { number repository { nameWithOwner } } }
+        }
+      }
+    }"""
+    variables = {"owner": owner, "name": name, "pr": pr["number"]}
+    data = json.loads(
+        subprocess.check_output(
+            ["gh", "api", "graphql", "--input", "-"],
+            input=json.dumps({"query": query, "variables": variables}).encode(),
+            timeout=60,
+        )
+    )
+    if data.get("errors"):
+        sys.exit("无法核实 GitHub 的自动关闭列表，请重新运行检查")
+    nodes = data["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
+    if [(i["repository"]["nameWithOwner"], i["number"]) for i in nodes] != [(repo, task)]:
+        sys.exit(f"请在 Development 中确认仅关联 {repo}#{task}，并检查正文中的额外关闭语句")
+
+
 def check_pr(number):
     pr = api(f"pulls/{number}")
     refs = links(pr["body"])
@@ -123,6 +196,7 @@ def check_pr(number):
     errors = validate(pr, issue, commits)
     if errors:
         sys.exit("\n".join(errors))
+    check_closing_tasks(pr, refs[0])
     print(f"PR #{number} -> Issue #{refs[0]}, milestone {milestone(issue)}")
 
 

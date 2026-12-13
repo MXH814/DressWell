@@ -8,6 +8,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from policy import links
+
 PROJECT = "PVT_kwHODsbprs4BsckH"
 REPO = "MXH814/DressWell"
 GH = (
@@ -91,10 +93,9 @@ def sync(apply):
             else "In Review"
         )
         status[pr["id"]] = value
-        for ref in re.findall(
-            r"(?im)^\s*(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b", pr["body"] or ""
-        ):
-            number = int(ref)
+        refs = links(pr["body"])
+        if len(refs) == 1:
+            number = refs[0]
             active[number] = max(active.get(number, "Todo"), value, key=priority.index)
     branches = json.loads(
         subprocess.check_output(
