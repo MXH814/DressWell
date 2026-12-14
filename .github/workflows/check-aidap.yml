@@ -1,13 +1,6 @@
 name: AIDAP regression checks
 
-on:
-  pull_request:
-    paths:
-      - '.github/workflows/check-aidap.yml'
-      - '.github/workflows/deploy-aidap.yml'
-      - 'infra/aidap/**'
-      - 'supabase/**'
-
+on: workflow_call
 permissions:
   contents: read
 

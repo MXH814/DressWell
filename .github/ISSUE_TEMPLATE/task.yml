@@ -1,0 +1,26 @@
+name: 开发与工程任务
+description: 创建开发与工程任务并填写验收信息
+title: '开发与工程任务｜'
+labels: ['task']
+body:
+  - type: markdown
+    attributes:
+      value: 请在右侧设置 Assignees 和 Milestone，提交前隐去个人信息与密钥。
+  - type: textarea
+    id: field-1
+    attributes:
+      label: 目标与交付物
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: 完成条件
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: 关联工作与验证方法
+    validations:
+      required: true
