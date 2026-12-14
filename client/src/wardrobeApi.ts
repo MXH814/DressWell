@@ -30,7 +30,8 @@ function validItem(item: Item) {
 
 export async function listItems(token: string, offset: number): Promise<Page> {
   const page = await request('wardrobe/items?limit=20&offset=' + offset, undefined, token, 'GET');
-  if (!Array.isArray(page.items) || !page.items.every(validItem) || !Number.isInteger(page.total)) {
+  if (!Array.isArray(page.items) || !page.items.every(validItem) || !Number.isInteger(page.total) ||
+      page.total < 0 || (page.items.length === 0 && offset < page.total)) {
     throw new Error('未能读取衣物列表，请重试。');
   }
   return page;

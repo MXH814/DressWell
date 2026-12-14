@@ -85,3 +85,64 @@ test('keeps unavailable clothes editable and refreshes suggestions after a chang
   await page.getByText('返回试搭').click();
   expect((await suggestion).postDataJSON()).toEqual({ occasion: '日常', manualConditions: [] });
 });
+
+for (const insertion of ['first', 'last']) {
+  test('paging after creation when the server places the new item ' + insertion, async ({ page }) => {
+    const records = Array.from({ length: 21 }, (_, i) => ({
+      ...item, itemId: 'id-' + (i + 1), title: '衣物 ' + (i + 1),
+    }));
+    const added = { ...item, itemId: 'id-22', title: '新外套' };
+    const offsets: number[] = [];
+    await page.route('**/api/v1/wardrobe/items**', route => {
+      const request = route.request();
+      if (request.method() === 'POST') {
+        if (insertion === 'first') records.unshift(added);
+        else records.push(added);
+        return success(route, added, 201);
+      }
+      const query = new URL(request.url()).searchParams;
+      const offset = Number(query.get('offset'));
+      const limit = Number(query.get('limit'));
+      offsets.push(offset);
+      return success(route, { items: records.slice(offset, offset + limit), total: records.length, limit, offset });
+    });
+    await enter(page);
+    const names = page.locator('.rack strong');
+    await expect(names).toHaveCount(20);
+    await page.getByText('＋ 登记衣物').click();
+    await page.getByLabel('名称').fill(added.title);
+    await page.getByLabel('类别').selectOption('outerwear');
+    await page.getByText('保存衣物').click();
+    await expect(names).toHaveCount(21);
+    const more = page.getByRole('button', { name: '加载更多' });
+    await more.click();
+    await expect(page.getByRole('status')).toBeEmpty();
+    expect(offsets).toEqual([0, 20]);
+    expect((await names.allTextContents()).sort()).toEqual(records.map(record => record.title).sort());
+    await expect(more).toHaveCount(0);
+  });
+}
+
+test('retries a failed page at the same offset and counts raw rows before deduplication', async ({ page }) => {
+  const offsets: number[] = [];
+  const second = { ...item, itemId: 'second', title: '衬衫' };
+  const third = { ...item, itemId: 'third', title: '风衣' };
+  await page.route('**/api/v1/wardrobe/items**', route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    offsets.push(offset);
+    if (offsets.length === 2) return fail(route);
+    const items = offset === 0 ? [item] : offset === 1 ? [item, second] : [third];
+    return success(route, { items, offset, limit: 20, total: 4 });
+  });
+  await enter(page);
+  const more = page.getByRole('button', { name: '加载更多' });
+  await more.click();
+  await expect(page.getByRole('status')).toContainText('暂时不可用');
+  await expect(page.locator('.rack strong')).toHaveCount(1);
+  await more.click();
+  await expect(page.locator('.rack strong')).toHaveCount(2);
+  await more.click();
+  await expect(page.locator('.rack strong')).toHaveText(['短夹克', '衬衫', '风衣']);
+  expect(offsets).toEqual([0, 1, 1, 3]);
+  await expect(more).toHaveCount(0);
+});

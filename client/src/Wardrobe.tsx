@@ -12,7 +12,7 @@ type Props = {
 
 export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
   const [items, setItems] = useState<Item[]>([]);
-  const [total, setTotal] = useState(0);
+  const [nextOffset, setNextOffset] = useState<number | null>(0);
   const [loaded, setLoaded] = useState(false);
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,9 +37,14 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
   }
 
   function load() {
-    void run(token => listItems(token, items.length), page => {
-      setItems([...items, ...page.items.filter(item => !items.some(old => old.itemId === item.itemId))]);
-      setTotal(page.total);
+    if (nextOffset === null) return;
+    void run(token => listItems(token, nextOffset), page => {
+      // A new item is displayed immediately, regardless of its position on the server.
+      const merged = new Map(items.map(item => [item.itemId, item]));
+      for (const item of page.items) merged.set(item.itemId, item);
+      const end = nextOffset + page.items.length;
+      setItems([...merged.values()]);
+      setNextOffset(end < page.total && merged.size < page.total ? end : null);
       setLoaded(true);
     });
   }
@@ -56,7 +61,6 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
       setItems(items.map(item => item.itemId === saved.itemId ? saved : item));
     } else {
       setItems([saved, ...items]);
-      setTotal(total + 1);
     }
     setChanged(true);
     open(null);
@@ -117,7 +121,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
               </button>}
           </li>;
         })}</ul>
-        {!busy && (!loaded || total > items.length) &&
+        {!busy && nextOffset !== null &&
           <button className="text-button" onClick={load}>{loaded ? '加载更多' : '重新加载'}</button>}
       </>}
     </section>
