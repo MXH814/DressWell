@@ -1,0 +1,26 @@
+name: 文档任务
+description: 创建文档任务并填写验收信息
+title: '文档任务｜'
+labels: ['documentation']
+body:
+  - type: markdown
+    attributes:
+      value: 请在右侧设置 Assignees 和 Milestone，提交前隐去个人信息与密钥。
+  - type: textarea
+    id: field-1
+    attributes:
+      label: 文档范围与交付物
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: 关联需求或任务
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: 验收标准
+    validations:
+      required: true

@@ -124,7 +124,7 @@ flowchart TD
 | 需求评审 | SRS v1.0 已通过第三课教师评审，覆盖 18 个功能用例和 3 个非功能用例，已关联 21 张故事卡。查价响应和断网恢复已有验收条件。[SRS v1.0 Release](https://github.com/MXH814/DressWell/releases/tag/v1.0) · [需求规约](docs/requirements-srs.md) · [追溯矩阵](docs/requirements-traceability.md) · [组内评审记录](https://github.com/MXH814/DressWell/pull/34) |
 | 比价数据准备 | 已整理苏宁、淘宝、天猫、唯品会和闲鱼各 100 条商品记录，供字段对接和开发测试。对同款同色同码的商品，仍需逐平台核实库存、优惠和运费，才能给出可比较的到手价。[开发样本说明](data/README.md) · [数据取样与风险](docs/project-risks.md) |
 
-团队用 Issue 跟踪工作，用 PR 交付修改；合入 `main` 前须经过独立评审和文档检查。[仓库启动记录](https://github.com/MXH814/DressWell/issues/2) · [调研计划与访谈提纲](docs/research-plan.md) · [第三周需求评审清单](docs/第三周需求评审清单.md) · [课程检查点](docs/course.md)
+[协作流程与三个版本的截止日](docs/github-workflow.md) · 团队用 Issue 跟踪工作，用 PR 交付修改；合入 `main` 前须经过独立评审和自动检查。[仓库启动记录](https://github.com/MXH814/DressWell/issues/2) · [调研计划与访谈提纲](docs/research-plan.md) · [第三周需求评审清单](docs/第三周需求评审清单.md) · [课程检查点](docs/course.md)
 
 ## 各课讲解入口
 
