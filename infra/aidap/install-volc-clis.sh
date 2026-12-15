@@ -85,6 +85,5 @@ if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; the
     echo "[install-volc-clis] Verified AIDAP workspace access (${elapsed_ms} ms)."
   )
 
-  VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" >/dev/null 2>&1 || true
   echo "[install-volc-clis] Configured CLI profile '$PROFILE_NAME' in region '$REGION'."
 fi

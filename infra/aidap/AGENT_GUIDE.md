@@ -123,8 +123,11 @@ There are **3 supported ways** to write data or modify schema:
    - On timeout or 5xx, look up the batch if known. Otherwise retry the identical source,
      item order and content with backoff. Replays return the original result without overwriting
      later changes. Correct a 400/413 before resubmitting. Stop on 403 and check the token.
-   - A database error rolls back products and batch together. The deployment gate uses
+   - A database error rolls back products and batch together. Automatic deployments use
      read-only probes. Full sample uploads in CI run only against a disposable database.
+     For the first real import into an empty pool, the manual deployment option
+     `import_first_five` takes one unchanged record per platform from the verified source.
+     It defaults to off. Re-import these keys normally in the full run and count them as updates.
 
 2. **Method B — Schema Changes & Migrations via Prisma (Recommended for table/column changes)**
    1. Edit `services/api-server/prisma/schema.prisma`.

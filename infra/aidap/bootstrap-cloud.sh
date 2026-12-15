@@ -280,6 +280,9 @@ log "5/8 Checking NestJS API Server Cloud Compute Deployment (veFaaS)..."
 
 UPSTREAM_API_BASE_URL="${UPSTREAM_API_BASE_URL:-}"
 if [[ -d "$ROOT_DIR/services/api-server/dist" && "$(uname -s)" == "Linux" ]]; then
+  if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; then
+    VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" --yes >/dev/null
+  fi
   STAGE_DIR="$(mktemp -d)"
   cp -R "$ROOT_DIR/services/api-server/dist" "$STAGE_DIR/dist"
   cp -R "$ROOT_DIR/services/api-server/prisma" "$STAGE_DIR/prisma"
