@@ -52,7 +52,7 @@ Workflow file: `/.github/workflows/deploy-aidap.yml` (**Deploy to Volcano Engine
   5. Bundles & releases `services/api-server` to Volcano Engine `veFaaS` (`dresswell-api`, scale-to-zero `CpuStrategy=request`) when built on Linux.
   6. Syncs Edge Function secrets, deploys `aidap-health` and `api-proxy`, and upserts Custom Routes `/aidap-health` and `/api/v1`.
   7. Uploads, binds (`pages bind`), syncs env vars (`pages sync`), and deploys `apps/judge-entry-web/dist` to AIDAP IGA Pages (`dresswell-web`).
-  8. Verifies live HTTP `200` on `/functions/v1/aidap-health` and `/api/v1/health/ready`.
+  8. Verifies both health endpoints, product totals by platform and maintenance-token checks.
 
 ---
 
@@ -98,17 +98,33 @@ Depending on who consumes the variable, update the corresponding target(s):
 
 There are **3 supported ways** to write data or modify schema:
 
-1. **Method A — Batch Import Product Pool / Business Data (Recommended for catalog data)**
-   Start `api-server` (locally with `.env` connected to AIDAP, or against the cloud API URL) and run the existing import scripts:
-   ```bash
-   # Import verified seed shoes (80 items)
-   npm run product-pool:import:seed
+1. **Method A — Import product snapshots through the gateway**
 
-   # Or import any custom JSON file against local or cloud API
-   node scripts/import-product-pool.mjs \
-     --file samples/product-pool/generated/your-products.json \
-     --baseUrl https://br-zappy-cow-0c18ba64.supabase.aidap-global.cn-beijing.volces.com
-   ```
+   The Edge function handles the three routes below directly, even when the client API has
+   a separate upstream. Use the gateway origin from section 1 as `--base-url` with the existing
+   local importer. Set only `MAINTENANCE_API_TOKEN` via the private local environment.
+   Never send database credentials or a service-role key to the importer.
+
+   | Route under `/api/v1/product-pool` | Access | Expected result |
+   | --- | --- | --- |
+   | `GET /stats` | Public | `data.totalProducts`, `searchableProducts` and `platformGroups` |
+   | `POST /import` | `x-maintenance-token` | Committed `data.batchId` and counts |
+   | `GET /batches/{batchId}` | `x-maintenance-token` | The same immutable batch result or HTTP 404 |
+
+   Send UTF-8 JSON in the [sample format](../../data/README.md) with `batchSource` and
+   1–500 items per request (up to 2 MiB). Preserve source prices as decimal strings, links,
+   stock and `rawPayload`. Imported items start pending. This operation does not fetch
+   images, create embeddings or verify current prices.
+
+   - Split the source in stable order. One transaction upserts by `platform + externalId`,
+     preserving product IDs and curated tags. Duplicate keys within a request return HTTP 400.
+   - Save the input range and batch ID. Check `status=completed`, `failedCount=0` and
+     `insertedCount + updatedCount = succeededCount = totalCount`. Only inserts raise the pool total.
+   - On timeout or 5xx, look up the batch if known. Otherwise retry the identical source,
+     item order and content with backoff. Replays return the original result without overwriting
+     later changes. Correct a 400/413 before resubmitting. Stop on 403 and check the token.
+   - A database error rolls back products and batch together. The deployment gate uses
+     read-only probes. Full sample uploads in CI run only against a disposable database.
 
 2. **Method B — Schema Changes & Migrations via Prisma (Recommended for table/column changes)**
    1. Edit `services/api-server/prisma/schema.prisma`.
