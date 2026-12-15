@@ -2,12 +2,13 @@
 set -euo pipefail
 
 # Install Volcano Engine CLIs (`byted-supabase-cli` + `ve`) with checksum verification
-# and configure non-interactive AK/SK profiles when running in CI.
+# and check non-interactive AK/SK authentication when running in CI.
 
 INSTALL_DIR="${VE_INSTALL_DIR:-$HOME/.local/bin}"
 VE_VERSION="${VE_VERSION:-2.0.2}"
 VE_BASE_URL="${VOLCENGINE_CLI_DOWNLOAD_BASE_URL:-https://cloudcache.volccdn.com/ve}"
 REGION="${AIDAP_REGION:-cn-beijing}"
+WORKSPACE_ID="${AIDAP_WORKSPACE_ID:-dandy-ivy-2dcdf546}"
 PROFILE_NAME="${VOLC_PROFILE_NAME:-dresswell-ci}"
 
 mkdir -p "$INSTALL_DIR"
@@ -68,11 +69,19 @@ if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; the
     --secret-key "$VOLCENGINE_SECRET_KEY" >/dev/null
   ve configure profile --profile "$PROFILE_NAME" >/dev/null 2>&1 || true
 
-  byted-supabase-cli configure set \
-    --profile "$PROFILE_NAME" \
-    --access-key "$VOLCENGINE_ACCESS_KEY" \
-    --secret-key "$VOLCENGINE_SECRET_KEY" \
-    --region "$REGION" >/dev/null
+  # The runner has no linked branch yet. Use the workspace ID and environment credentials.
+  (
+    unlinked_dir="$(mktemp -d)"
+    trap 'rm -rf "$unlinked_dir"' EXIT
+    started_at="$(python3 -c 'import time; print(time.monotonic_ns())')"
+    if ! VOLCENGINE_REGION="$REGION" byted-supabase-cli branches list \
+      --workspace-id "$WORKSPACE_ID" --region "$REGION" --workdir "$unlinked_dir" -o json >/dev/null; then
+      echo "[install-volc-clis] Could not list branches in workspace '$WORKSPACE_ID' using the CI credentials." >&2
+      exit 1
+    fi
+    elapsed_ms="$(python3 -c 'import sys, time; print((time.monotonic_ns() - int(sys.argv[1])) // 1000000)' "$started_at")"
+    echo "[install-volc-clis] Verified AIDAP workspace access (${elapsed_ms} ms)."
+  )
 
   VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" >/dev/null 2>&1 || true
   echo "[install-volc-clis] Configured CLI profile '$PROFILE_NAME' in region '$REGION'."

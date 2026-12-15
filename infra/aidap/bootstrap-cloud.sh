@@ -17,13 +17,14 @@ SUBNET_ID="${AIDAP_SUBNET_ID:-subnet-btalit2g7nk05h0b2ukv0zec}"
 SUSPEND_TIMEOUT="${AIDAP_SUSPEND_TIMEOUT_SECONDS:-300}"
 PROFILE_NAME="${VOLC_PROFILE_NAME:-dresswell-ci}"
 
-SUPA_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION" --workdir "$ROOT_DIR")
+SUPA_FLAGS=(--region "$REGION" --workdir "$ROOT_DIR")
 VE_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION")
 
 if ! ve sts GetCallerIdentity "${VE_FLAGS[@]}" >/dev/null 2>&1; then
   # Fall back to active default profile (e.g. local `dresswell` console-login)
   VE_FLAGS=(--region "$REGION")
-  SUPA_FLAGS=(--region "$REGION" --workdir "$ROOT_DIR")
+elif [[ -z "${VOLCENGINE_ACCESS_KEY:-}" || -z "${VOLCENGINE_SECRET_KEY:-}" ]]; then
+  SUPA_FLAGS+=(--profile "$PROFILE_NAME")
 fi
 
 log() {
