@@ -43,6 +43,11 @@ jobs:
           aidap_cli branches list --workspace-id example-workspace \
             --region cn-beijing --workdir "$scratch/unlinked" -o json --help >"$scratch/help.txt"
           grep -F -- '--workspace-id' "$scratch/help.txt"
+          aidap_cli db query -f "$PWD/infra/aidap/product-pool.sql" \
+            --workspace-id example-workspace --branch-id example-branch \
+            --region cn-beijing --workdir "$scratch/unlinked" -o json --help >"$scratch/db-help.txt"
+          grep -F -- '--workspace-id' "$scratch/db-help.txt"
+          grep -F -- '--branch-id' "$scratch/db-help.txt"
           test "$SUPABASE_SERVICE_ROLE_KEY" = test-role
 
       - uses: denoland/setup-deno@v2
@@ -162,10 +167,10 @@ jobs:
           UPSTREAM_API_BASE_URL=http://127.0.0.1:55230 deno run --allow-env --allow-net \
             supabase/functions/api-proxy/index.ts >"$scratch/proxy-upstream.log" 2>&1 &
           proxy_pid=$!
+          source infra/aidap/readiness.sh
           if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
             --retry-delay 1 http://127.0.0.1:8000/api/v1/health/ready >/dev/null ||
-            ! curl --silent --show-error --fail --max-time 4 http://127.0.0.1:8000/api/v1/public/examples \
-              | grep -q '"everyday-denim"' ||
+            ! aidap_verify_public_examples http://127.0.0.1:8000 ||
             ! SUPABASE_URL=http://127.0.0.1:8000 python3 infra/aidap/verify-product-pool.py; then
             cat "$scratch/api.log"
             cat "$scratch/proxy-upstream.log"
