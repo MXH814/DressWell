@@ -11,3 +11,9 @@
 .edit-item strong { display: block; font-weight: 550; }
 .wear { font-size: 13px; border-radius: 6px; padding: 12px 9px; background: #eeeae5; }
 .wear[aria-checked=true] { background: #e1e9dc; color: #35472e; }
+.wardrobe .scene-tags { min-width: 0; }
+.tag-entry { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tag-entry .text-button { flex: none; padding: 0 10px; color: #713f4b; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag-list button { padding: 6px 9px; border-radius: 5px; color: #643a44; background: #f2e9eb; font-size: 13px; overflow-wrap: anywhere; }
+.tag-summary { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
