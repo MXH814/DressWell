@@ -24,10 +24,13 @@ def build_contract_validator():
     import yaml
     from jsonschema import Draft202012Validator
     from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT202012
 
     doc = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))
     uri = "https://dresswell.local/openapi.yaml"
-    registry = Registry().with_resource(uri, Resource.from_contents(doc))
+    registry = Registry().with_resource(
+        uri, Resource.from_contents(doc, default_specification=DRAFT202012)
+    )
 
     def assert_response_schema(response_name, payload):
         ref_schema = {
