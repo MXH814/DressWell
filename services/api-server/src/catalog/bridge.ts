@@ -1,9 +1,9 @@
 import type { PrismaClient } from '@prisma/client';
-import type { Schema } from '../http/contract';
+import type { Tx } from '../db';
+import { garmentCategories, type Schema } from '../http/contract';
 
 const MAX_MINOR = BigInt(Number.MAX_SAFE_INTEGER);
 const PLATFORM_RE = /^[a-z][a-z0-9_-]*$/;
-const CATEGORIES = new Set(['top', 'bottom', 'outerwear', 'one_piece', 'shoes', 'accessory']);
 const INVENTORIES = new Set(['in_stock', 'out_of_stock', 'unknown']);
 
 export interface CatalogVariantInput {
@@ -107,7 +107,7 @@ function validateProductInput(product: CatalogProductInput) {
   if (!product.id.trim() || !product.styleCode.trim() || !product.title.trim()) {
     throw new Error('CatalogProduct requires non-empty id, styleCode, and title');
   }
-  if (!CATEGORIES.has(product.category)) {
+  if (!garmentCategories.has(product.category)) {
     throw new Error(`Unsupported garment category: ${product.category}`);
   }
   if (!Array.isArray(product.variants) || product.variants.length === 0) {
@@ -127,7 +127,7 @@ function validateProductInput(product: CatalogProductInput) {
 }
 
 async function upsertCatalogProductAndVariants(
-  tx: Omit<PrismaClient, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>,
+  tx: Tx,
   product: CatalogProductInput,
 ): Promise<Map<string, string>> {
   validateProductInput(product);
@@ -252,7 +252,49 @@ export async function projectPoolCandidatesToCatalog(db: PrismaClient, input: Po
   });
 }
 
+async function poolSource(tx: Tx, quote: VerifiedQuoteInput, required: boolean) {
+  const ref = quote.poolRef;
+  if (!ref) {
+    if (required) throw new Error(`Quote ${quote.id} requires poolRef`);
+    return null;
+  }
+  if (ref.platform !== quote.platform) {
+    throw new Error(`Pool platform does not match quote ${quote.id}`);
+  }
+  if (typeof ref.externalId !== 'string' || !ref.externalId.trim()) {
+    throw new Error(`Quote ${quote.id} requires a non-empty poolRef.externalId`);
+  }
+  const row = await tx.product.findUnique({
+    where: { platform_externalId: { platform: quote.platform, externalId: ref.externalId } },
+    select: { id: true },
+  });
+  if (required && !row) {
+    throw new Error(`Pool product (${ref.platform}, ${ref.externalId}) not found for quote ${quote.id}`);
+  }
+  return row;
+}
+
+// Both lists form a complete snapshot for this quote. Omitted users are unknown.
+function couponSnapshot(quote: VerifiedQuoteInput, validUntil: Date) {
+  const { eligibleUserIds = [], ineligibleUserIds = [] } = quote;
+  if (!Array.isArray(eligibleUserIds) || !Array.isArray(ineligibleUserIds)) {
+    throw new Error(`Invalid coupon eligibility lists on quote ${quote.id}`);
+  }
+  const eligible = new Set(eligibleUserIds);
+  const ineligible = new Set(ineligibleUserIds);
+  if ([...eligible].some(id => ineligible.has(id))) {
+    throw new Error(`Conflicting coupon eligibility on quote ${quote.id}`);
+  }
+  return [
+    ...[...eligible].map(userId => ({ quoteId: quote.id, userId, eligible: true, validUntil })),
+    ...[...ineligible].map(userId => ({ quoteId: quote.id, userId, eligible: false, validUntil })),
+  ];
+}
+
 export async function syncVerifiedCatalogBundle(db: PrismaClient, bundle: VerifiedCatalogBundle) {
+  if (bundle.requirePoolMatch !== undefined && typeof bundle.requirePoolMatch !== 'boolean') {
+    throw new Error('requirePoolMatch must be a boolean');
+  }
   if (!Array.isArray(bundle.items) || bundle.items.length === 0) {
     throw new Error('VerifiedCatalogBundle requires at least one item');
   }
@@ -261,6 +303,7 @@ export async function syncVerifiedCatalogBundle(db: PrismaClient, bundle: Verifi
     let productsSynced = 0;
     let variantsSynced = 0;
     let quotesSynced = 0;
+    let skippedInvalidQuotes = 0;
     let poolRowsMarkedVerified = 0;
 
     for (const item of bundle.items) {
@@ -296,80 +339,41 @@ export async function syncVerifiedCatalogBundle(db: PrismaClient, bundle: Verifi
           throw new Error(`Quote ${quote.id} validUntil must be strictly after verifiedAt`);
         }
 
-        if (quote.poolRef) {
-          const updated = await tx.product.updateMany({
-            where: { platform: quote.poolRef.platform, externalId: quote.poolRef.externalId },
-            data: {
-              tagStatus: 'verified',
-              brand: item.brand ?? undefined,
-              category: item.category,
-              modelLine: item.styleCode,
-            },
-          });
-          if (bundle.requirePoolMatch && updated.count === 0) {
-            throw new Error(
-              `Pool product (${quote.poolRef.platform}, ${quote.poolRef.externalId}) not found for quote ${quote.id}`,
-            );
-          }
-          poolRowsMarkedVerified += updated.count;
-        }
+        const pool = await poolSource(tx, quote, bundle.requirePoolMatch === true);
+        const eligibility = couponSnapshot(quote, validUntil);
+        const data = {
+          productId: item.id, variantId, platform: quote.platform, shopName: quote.shopName,
+          sourceUrl: quote.sourceUrl, listPriceMinor, shippingMinor, couponMinor,
+          couponCondition: quote.couponCondition ?? null, inventory: quote.inventory,
+          evidence: 'verified', verifiedAt, validUntil,
+        };
 
-        await tx.priceQuote.upsert({
-          where: { id: quote.id },
-          create: {
-            id: quote.id,
-            productId: item.id,
-            variantId,
-            platform: quote.platform,
-            shopName: quote.shopName,
-            sourceUrl: quote.sourceUrl,
-            listPriceMinor,
-            shippingMinor,
-            couponMinor,
-            couponCondition: quote.couponCondition ?? null,
-            inventory: quote.inventory,
-            status: 'active',
-            evidence: 'verified',
-            verifiedAt,
-            validUntil,
-          },
-          update: {
-            productId: item.id,
-            variantId,
-            platform: quote.platform,
-            shopName: quote.shopName,
-            sourceUrl: quote.sourceUrl,
-            listPriceMinor,
-            shippingMinor,
-            couponMinor,
-            couponCondition: quote.couponCondition ?? null,
-            inventory: quote.inventory,
-            status: 'active',
-            evidence: 'verified',
-            verifiedAt,
-            validUntil,
-          },
+        // Filter at write time so a concurrent invalidation cannot be undone by a replay.
+        // The successful insert/update also serializes replacement of this quote's eligibility.
+        const inserted = await tx.priceQuote.createMany({
+          data: [{ id: quote.id, ...data }], skipDuplicates: true,
         });
-        quotesSynced += 1;
-
-        for (const userId of quote.eligibleUserIds ?? []) {
-          await tx.couponEligibility.upsert({
-            where: { quoteId_userId: { quoteId: quote.id, userId } },
-            create: { quoteId: quote.id, userId, eligible: true, validUntil },
-            update: { eligible: true, validUntil },
-          });
+        if (!inserted.count) {
+          const updated = await tx.priceQuote.updateMany({ where: { id: quote.id, status: 'active' }, data });
+          if (!updated.count) {
+            skippedInvalidQuotes += 1;
+            continue;
+          }
         }
-        for (const userId of quote.ineligibleUserIds ?? []) {
-          await tx.couponEligibility.upsert({
-            where: { quoteId_userId: { quoteId: quote.id, userId } },
-            create: { quoteId: quote.id, userId, eligible: false, validUntil },
-            update: { eligible: false, validUntil },
+        quotesSynced += 1;
+        await tx.couponEligibility.deleteMany({ where: { quoteId: quote.id } });
+        if (eligibility.length) await tx.couponEligibility.createMany({ data: eligibility });
+        if (pool) {
+          await tx.product.update({
+            where: { id: pool.id },
+            data: { tagStatus: 'verified', brand: item.brand ?? undefined, category: item.category, modelLine: item.styleCode },
           });
+          poolRowsMarkedVerified += 1;
         }
       }
     }
 
-    return { productsSynced, variantsSynced, quotesSynced, poolRowsMarkedVerified };
+    return { productsSynced, variantsSynced, quotesSynced, skippedInvalidQuotes, poolRowsMarkedVerified };
   });
 }
 

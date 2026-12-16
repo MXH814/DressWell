@@ -179,6 +179,7 @@ test('catalog bridge separates unverified Product pool rows from verified specif
     productsSynced: 1,
     variantsSynced: 2,
     quotesSynced: 2,
+    skippedInvalidQuotes: 0,
     poolRowsMarkedVerified: 2,
   });
   const replaySync = await syncVerifiedCatalogBundle(db, bundle);
@@ -251,6 +252,126 @@ test('catalog bridge separates unverified Product pool rows from verified specif
       ['tmall', 39900],
     ],
   );
+});
+
+test('verified imports preserve maintenance decisions, evidence and atomicity', async t => {
+  const app = await createApp();
+  t.after(() => app.close());
+  await app.listen(0, '127.0.0.1');
+  const db = app.get(Db);
+  const { member } = testClient(await app.getUrl() + '/api/v1');
+  const buyer = await member();
+
+  function sample() {
+    const id = randomUUID();
+    const variant = { id: randomUUID(), color: '黑色', size: 'M' };
+    const quote = {
+      id: randomUUID(), color: variant.color, size: variant.size, platform: 'tmall',
+      shopName: '核验店', sourceUrl: 'https://example.com/offer', inventory: 'in_stock',
+      listPrice: '10.00', shipping: '0.00', coupon: '1.00', eligibleUserIds: [buyer.userId],
+      verifiedAt: new Date(Date.now() - 60_000), validUntil: new Date(Date.now() + 3600_000),
+    };
+    const item = { id, styleCode: id, title: '核验款', category: 'dress', variants: [variant], quotes: [quote] };
+    const sync = () => syncVerifiedCatalogBundle(db, { items: [item] });
+    const compare = () => buyer.call('comparePrices', { body: { variantId: variant.id } });
+    return { item, quote, variant, sync, compare };
+  }
+
+  await t.test('invalidation is final for this ID, including repeated imports and invalidations', async () => {
+    const { quote, sync, compare } = sample();
+    const maintainer = await member();
+    await db.user.update({ where: { id: maintainer.userId }, data: { role: 'quote_maintainer' } });
+    await sync();
+    assert.equal((await compare()).mode, 'single_platform');
+    const path = { quoteId: quote.id };
+    const body = { status: 'invalid', reason: '店铺报价已撤回' };
+    const original = await maintainer.call('invalidateQuote', { path, body });
+    assert.equal(original.history.length, 1);
+    assert.equal((await sync()).skippedInvalidQuotes, 1);
+    quote.listPrice = '6.00';
+    quote.eligibleUserIds = [];
+    assert.equal((await sync()).quotesSynced, 0);
+    const after = await compare();
+    assert.equal(after.mode, 'no_valid_quotes');
+    assert.equal(after.excludedQuotes[0].listPriceMinor, 1000);
+    assert.equal(after.excludedQuotes[0].couponEligibility, 'eligible');
+    assert.ok(after.excludedQuotes[0].exclusionReasons.includes('invalidated'));
+    assert.deepEqual(await maintainer.call('invalidateQuote', { path, body }), original);
+    quote.id = randomUUID();
+    quote.eligibleUserIds = [buyer.userId];
+    await sync();
+    assert.deepEqual((await compare()).validQuotes.map(q => q.quoteId), [quote.id]);
+  });
+
+  await t.test('eligibility is replaced per quote, including omitted, empty and conflicting lists', async () => {
+    const { quote, sync, compare } = sample();
+    const other = sample();
+    await other.sync();
+    await sync();
+    assert.equal((await compare()).validQuotes[0].payableMinor, 900);
+    quote.coupon = '5.00';
+    quote.eligibleUserIds = [];
+    await sync();
+    const changed = await compare();
+    assert.equal(changed.mode, 'no_valid_quotes');
+    assert.ok(changed.excludedQuotes[0].exclusionReasons.includes('coupon_unverified'));
+    assert.equal((await other.compare()).validQuotes[0].payableMinor, 900);
+    quote.ineligibleUserIds = [buyer.userId];
+    await sync();
+    assert.equal((await compare()).validQuotes[0].payableMinor, 1000);
+    quote.eligibleUserIds = [buyer.userId];
+    await assert.rejects(sync, /Conflicting coupon eligibility/);
+    assert.equal((await compare()).validQuotes[0].payableMinor, 1000);
+    delete quote.ineligibleUserIds;
+    await sync();
+    assert.equal((await compare()).validQuotes[0].payableMinor, 500);
+    delete quote.eligibleUserIds;
+    await sync();
+    assert.equal((await compare()).excludedQuotes[0].couponEligibility, 'unknown');
+  });
+
+  await t.test('catalog imports round-trip the OpenAPI garment categories', async () => {
+    const { item, sync } = sample();
+    const path = { productId: item.id };
+    for (const category of ['top', 'bottom', 'outerwear', 'dress', 'shoes', 'accessory', 'other']) {
+      item.category = category;
+      await sync();
+      assert.equal((await buyer.call('getProduct', { path })).category, category);
+    }
+    item.category = 'one_piece';
+    await assert.rejects(sync, /Unsupported garment category/);
+    assert.equal((await buyer.call('getProduct', { path })).category, 'other');
+  });
+
+  await t.test('a bad second source rolls back the first item, coupon and pool tag', async () => {
+    const good = sample();
+    const bad = sample();
+    const ref = { platform: 'tmall', externalId: randomUUID() };
+    const pool = await db.product.create({ data: {
+      ...ref, id: randomUUID(), title: '待核验来源', stockStatus: 'in_stock', priceAmount: '10.00',
+      productUrl: good.quote.sourceUrl, tagStatus: 'pending',
+    } });
+    good.quote.poolRef = ref;
+    const bundle = { requirePoolMatch: true, items: [good.item, bad.item] };
+    await assert.rejects(
+      () => syncVerifiedCatalogBundle(db, { ...bundle, requirePoolMatch: 'true' }),
+      /requirePoolMatch must be a boolean/,
+    );
+    for (const [source, message] of [
+      [undefined, /requires poolRef/],
+      [{ platform: 'tmall' }, /poolRef.externalId/],
+      [{ ...ref, externalId: randomUUID() }, /not found/],
+      [{ ...ref, platform: 'vipshop' }, /platform does not match/],
+    ]) {
+      bad.quote.poolRef = source;
+      await assert.rejects(() => syncVerifiedCatalogBundle(db, bundle), message);
+      assert.equal(await db.catalogProduct.count({ where: { id: { in: [good.item.id, bad.item.id] } } }), 0);
+      assert.equal(await db.productVariant.count({ where: { productId: good.item.id } }), 0);
+      assert.equal(await db.priceQuote.count({ where: { id: good.quote.id } }), 0);
+      assert.equal(await db.couponEligibility.count({ where: { quoteId: good.quote.id } }), 0);
+      assert.deepEqual(await db.product.findUnique({ where: { id: pool.id } }), pool);
+    }
+  });
 });
 
 test('DW-101 acceptance fixture is isolated to acceptance_fixture mode and matches v0.2 scenarios', async t => {

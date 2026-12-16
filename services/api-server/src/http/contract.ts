@@ -35,6 +35,7 @@ interface Endpoint {
 }
 
 const contract = parse(readFileSync(join(__dirname, '../../openapi.yaml'), 'utf8'));
+export const garmentCategories: ReadonlySet<string> = new Set(contract.components.schemas.GarmentCategory.enum);
 const ajv = new Ajv2020({ strict: false, allErrors: false, ownProperties: true });
 addFormats(ajv);
 ajv.addSchema(contract, 'api');
