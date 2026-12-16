@@ -1,24 +1,31 @@
 import type { PrismaClient } from '@prisma/client';
 import type { Tx } from '../db';
-import { garmentCategories, type Schema } from '../http/contract';
+import { garmentCategories, validMeasurements, type Schema } from '../http/contract';
 
 const MAX_MINOR = BigInt(Number.MAX_SAFE_INTEGER);
 const PLATFORM_RE = /^[a-z][a-z0-9_-]*$/;
 const INVENTORIES = new Set(['in_stock', 'out_of_stock', 'unknown']);
 
-export interface CatalogVariantInput {
+export interface CatalogVariantSkeletonInput {
   id: string;
   color: string;
   size: string;
+}
+
+export interface CatalogVariantInput extends CatalogVariantSkeletonInput {
   measurements?: Schema['Measurement'][];
 }
 
-export interface CatalogProductInput {
+export interface PoolProjectionProductInput {
   id: string;
   styleCode: string;
   brand?: string | null;
   title: string;
   category: Schema['GarmentCategory'];
+  variants: CatalogVariantSkeletonInput[];
+}
+
+export interface CatalogProductInput extends Omit<PoolProjectionProductInput, 'variants'> {
   variants: CatalogVariantInput[];
 }
 
@@ -54,7 +61,7 @@ export interface VerifiedCatalogBundle {
 }
 
 export interface PoolProjectionInput {
-  product: CatalogProductInput;
+  product: PoolProjectionProductInput;
   poolKeys?: { platform: string; externalId: string }[];
   brand?: string;
   modelLine?: string;
@@ -103,7 +110,7 @@ function parseTimestamp(value: string | Date, field: string): Date {
   return date;
 }
 
-function validateProductInput(product: CatalogProductInput) {
+function validateProductInput(product: PoolProjectionProductInput, validateVariantMeasurements = false) {
   if (!product.id.trim() || !product.styleCode.trim() || !product.title.trim()) {
     throw new Error('CatalogProduct requires non-empty id, styleCode, and title');
   }
@@ -114,7 +121,7 @@ function validateProductInput(product: CatalogProductInput) {
     throw new Error(`CatalogProduct ${product.styleCode} requires at least one variant`);
   }
   const seenKeys = new Set<string>();
-  for (const v of product.variants) {
+  for (const v of product.variants as CatalogVariantInput[]) {
     if (!v.id.trim() || !v.color.trim() || !v.size.trim()) {
       throw new Error(`Variant on ${product.styleCode} requires non-empty id, color, and size`);
     }
@@ -123,14 +130,54 @@ function validateProductInput(product: CatalogProductInput) {
       throw new Error(`Duplicate variant (${v.color}, ${v.size}) on ${product.styleCode}`);
     }
     seenKeys.add(key);
+    if (validateVariantMeasurements && v.measurements !== undefined && !validMeasurements(v.measurements)) {
+      throw new Error(`Invalid measurements on variant (${v.color}, ${v.size}) of ${product.styleCode}`);
+    }
   }
+}
+
+// Unverified pool projection may only register missing product/variant skeletons with empty measurements.
+// It never overwrites existing CatalogProduct metadata or existing ProductVariant measurements.
+async function ensurePoolProductSkeleton(
+  tx: Tx,
+  product: PoolProjectionProductInput,
+): Promise<Map<string, string>> {
+  validateProductInput(product, false);
+  await tx.catalogProduct.upsert({
+    where: { id: product.id },
+    create: {
+      id: product.id,
+      styleCode: product.styleCode,
+      brand: product.brand ?? null,
+      title: product.title,
+      category: product.category,
+    },
+    update: {},
+  });
+
+  const variantMap = new Map<string, string>();
+  for (const variant of product.variants) {
+    const saved = await tx.productVariant.upsert({
+      where: { productId_color_size: { productId: product.id, color: variant.color, size: variant.size } },
+      create: {
+        id: variant.id,
+        productId: product.id,
+        color: variant.color,
+        size: variant.size,
+        measurements: [],
+      },
+      update: {},
+    });
+    variantMap.set(`${variant.color}\u0000${variant.size}`, saved.id);
+  }
+  return variantMap;
 }
 
 async function upsertCatalogProductAndVariants(
   tx: Tx,
   product: CatalogProductInput,
 ): Promise<Map<string, string>> {
-  validateProductInput(product);
+  validateProductInput(product, true);
   await tx.catalogProduct.upsert({
     where: { id: product.id },
     create: {
@@ -150,7 +197,8 @@ async function upsertCatalogProductAndVariants(
 
   const variantMap = new Map<string, string>();
   for (const variant of product.variants) {
-    const measurements = JSON.parse(JSON.stringify(variant.measurements ?? []));
+    const hasMeasurements = variant.measurements !== undefined;
+    const measurements = hasMeasurements ? JSON.parse(JSON.stringify(variant.measurements)) : undefined;
     const saved = await tx.productVariant.upsert({
       where: { productId_color_size: { productId: product.id, color: variant.color, size: variant.size } },
       create: {
@@ -158,9 +206,9 @@ async function upsertCatalogProductAndVariants(
         productId: product.id,
         color: variant.color,
         size: variant.size,
-        measurements,
+        measurements: measurements ?? [],
       },
-      update: { measurements },
+      update: hasMeasurements ? { measurements } : {},
     });
     variantMap.set(`${variant.color}\u0000${variant.size}`, saved.id);
   }
@@ -174,7 +222,7 @@ export async function projectPoolCandidatesToCatalog(db: PrismaClient, input: Po
   }
 
   return db.$transaction(async tx => {
-    const variantMap = await upsertCatalogProductAndVariants(tx, input.product);
+    const variantMap = await ensurePoolProductSkeleton(tx, input.product);
     const rows = input.poolKeys?.length
       ? await tx.product.findMany({
           where: {

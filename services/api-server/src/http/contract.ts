@@ -39,6 +39,7 @@ export const garmentCategories: ReadonlySet<string> = new Set(contract.component
 const ajv = new Ajv2020({ strict: false, allErrors: false, ownProperties: true });
 addFormats(ajv);
 ajv.addSchema(contract, 'api');
+export const validMeasurements = ajv.compile({ $ref: 'api#/components/schemas/Measurements/properties/items' });
 
 function compile(method: string, url: string, endpoint: Endpoint, inherited: (Parameter | Ref)[]) {
   const parameters = [...inherited, ...(endpoint.parameters ?? [])].map((p): Parameter =>

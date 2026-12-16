@@ -58,6 +58,7 @@ PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
 - 对本次写入的有效报价，`eligibleUserIds` 和 `ineligibleUserIds` 一起构成完整资格快照，不做增量追加。任一列表省略等价于该列表为空，同一用户不能同时出现于两边。未列出的用户资格未知。有券且资格未知时，默认排除该报价，用户可选无券模式重算。
 - `requirePoolMatch: true` 要求每条报价给出 `poolRef.platform` 和非空的 `poolRef.externalId`，来源平台必须等于报价平台，且组合键能定位已有记录。关闭严格匹配允许独立核验来源，显式指定来源时仍禁止跨平台关联。
 - 分类沿用 [OpenAPI 的 GarmentCategory](openapi.yaml)，连衣裙用 `dress`，其他品类用 `other`。
+- `--project-pool` 仅登记缺失的款式与规格骨架（新规格尺寸固定为空数组 `[]`），不会覆盖已有款式信息或已有规格的成衣尺寸；只有 `--bundle` 显式传入 `measurements`（按 OpenAPI `Measurement` 校验）才会写入或更新规格尺寸，省略 `measurements` 时保留已有已核实尺寸。
 
 ## 客户端需要处理的结果
 

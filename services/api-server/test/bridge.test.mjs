@@ -372,6 +372,124 @@ test('verified imports preserve maintenance decisions, evidence and atomicity', 
       assert.deepEqual(await db.product.findUnique({ where: { id: pool.id } }), pool);
     }
   });
+
+  await t.test('unverified pool projections preserve verified measurements while explicit verified updates apply', async () => {
+    const { item, quote, variant, sync } = sample();
+    const ref = { platform: 'tmall', externalId: randomUUID() };
+    await db.product.create({
+      data: {
+        ...ref,
+        id: randomUUID(),
+        title: '历史池夹克',
+        stockStatus: 'in_stock',
+        priceAmount: '169.00',
+        productUrl: quote.sourceUrl,
+        tagStatus: 'pending',
+      },
+    });
+    // Seed a matching verified quote ID matching pool-${productId}-${platform}-${externalId}
+    // so --project-pool also hits skippedVerifiedQuotes = 1 as in the review scenario.
+    quote.id = `pool-${item.id}-${ref.platform}-${ref.externalId}`;
+    variant.measurements = [
+      { dimension: 'chest', basis: 'garment', form: 'circumference', unit: 'cm', value: 108 },
+    ];
+    await sync();
+
+    const oldShirt = await buyer.call('createWardrobeItem', {
+      body: { title: '参照旧上衣', category: 'top', color: '黑色', size: 'M' },
+    });
+    await buyer.call('putWardrobeMeasurements', {
+      path: { itemId: oldShirt.itemId },
+      body: {
+        items: [{ dimension: 'chest', basis: 'garment', form: 'circumference', unit: 'cm', value: 106 }],
+      },
+    });
+
+    const compareSizes = (variantId = variant.id) =>
+      buyer.call('compareSizes', { body: { itemId: oldShirt.itemId, variantId } });
+
+    const initial = await compareSizes();
+    assert.deepEqual(
+      initial.dimensions.map(d => [d.dimension, d.status, d.deltaCm]),
+      [['chest', 'comparable', 2]],
+    );
+
+    // 1. Historical pool projection omitting measurements must NOT erase verified 108 cm.
+    const projOmitted = await projectPoolCandidatesToCatalog(db, {
+      product: {
+        id: item.id,
+        styleCode: item.styleCode,
+        title: item.title,
+        category: item.category,
+        variants: [{ id: variant.id, color: variant.color, size: variant.size }],
+      },
+      poolKeys: [ref],
+    });
+    assert.equal(projOmitted.skippedVerifiedQuotes, 1);
+    assert.deepEqual(await compareSizes(), initial);
+
+    // 2. Historical pool projection supplying different measurements (or altered title) must NOT overwrite verified data,
+    //    nor inject unverified measurements onto a brand-new skeleton variant.
+    const unverifiedVariantId = randomUUID();
+    await projectPoolCandidatesToCatalog(db, {
+      product: {
+        id: item.id,
+        styleCode: item.styleCode,
+        title: '未核实标题不应覆盖已核实款',
+        category: item.category,
+        variants: [
+          {
+            id: variant.id,
+            color: variant.color,
+            size: variant.size,
+            measurements: [{ dimension: 'chest', basis: 'garment', form: 'circumference', unit: 'cm', value: 120 }],
+          },
+          {
+            id: unverifiedVariantId,
+            color: '白色',
+            size: 'L',
+            measurements: [{ dimension: 'chest', basis: 'garment', form: 'circumference', unit: 'cm', value: 130 }],
+          },
+        ],
+      },
+      poolKeys: [ref],
+    });
+    assert.equal((await buyer.call('getProduct', { path: { productId: item.id } })).title, '核验款');
+    assert.deepEqual(await compareSizes(), initial);
+    const unverifiedCompare = await compareSizes(unverifiedVariantId);
+    assert.deepEqual(
+      unverifiedCompare.dimensions.map(d => [d.dimension, d.status, d.deltaCm]),
+      [['chest', 'missing', null]],
+    );
+
+    // 3. Explicit verified measurement update (112 cm) MUST take effect; omitted measurements in later verified quote sync preserves 112 cm.
+    variant.measurements = [
+      { dimension: 'chest', basis: 'garment', form: 'circumference', unit: 'cm', value: 112 },
+    ];
+    await sync();
+    const updated = await compareSizes();
+    assert.deepEqual(
+      updated.dimensions.map(d => [d.dimension, d.status, d.deltaCm]),
+      [['chest', 'comparable', 6]],
+    );
+
+    delete variant.measurements;
+    quote.listPrice = '12.00';
+    await sync();
+    assert.deepEqual(await compareSizes(), updated);
+
+    variant.measurements = [{ dimension: 'chest', basis: 'garment', form: 'circumference', unit: 'cm', value: 0 }];
+    await assert.rejects(sync, /Invalid measurements/);
+    assert.deepEqual(await compareSizes(), updated);
+
+    variant.measurements = [];
+    await sync();
+    const cleared = await compareSizes();
+    assert.deepEqual(
+      cleared.dimensions.map(d => [d.dimension, d.status, d.deltaCm]),
+      [['chest', 'missing', null]],
+    );
+  });
 });
 
 test('DW-101 acceptance fixture is isolated to acceptance_fixture mode and matches v0.2 scenarios', async t => {
