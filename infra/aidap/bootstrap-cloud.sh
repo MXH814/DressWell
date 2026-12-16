@@ -7,6 +7,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+source "$ROOT_DIR/infra/aidap/cli.sh"
 source "$ROOT_DIR/infra/aidap/readiness.sh"
 
 REGION="${AIDAP_REGION:-cn-beijing}"
@@ -17,13 +18,14 @@ SUBNET_ID="${AIDAP_SUBNET_ID:-subnet-btalit2g7nk05h0b2ukv0zec}"
 SUSPEND_TIMEOUT="${AIDAP_SUSPEND_TIMEOUT_SECONDS:-300}"
 PROFILE_NAME="${VOLC_PROFILE_NAME:-dresswell-ci}"
 
-SUPA_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION" --workdir "$ROOT_DIR")
+SUPA_FLAGS=(--region "$REGION" --workdir "$ROOT_DIR")
 VE_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION")
 
 if ! ve sts GetCallerIdentity "${VE_FLAGS[@]}" >/dev/null 2>&1; then
   # Fall back to active default profile (e.g. local `dresswell` console-login)
   VE_FLAGS=(--region "$REGION")
-  SUPA_FLAGS=(--region "$REGION" --workdir "$ROOT_DIR")
+elif [[ -z "${VOLCENGINE_ACCESS_KEY:-}" || -z "${VOLCENGINE_SECRET_KEY:-}" ]]; then
+  SUPA_FLAGS+=(--profile "$PROFILE_NAME")
 fi
 
 log() {
@@ -33,6 +35,7 @@ log() {
 # ============================================================================
 # 1. Check Billing & Wake AIDAP Workspace + Default Branch
 # ============================================================================
+: "${MAINTENANCE_API_TOKEN:?Missing MAINTENANCE_API_TOKEN for product imports}"
 log "1/8 Checking AIDAP Workspace ($WORKSPACE_ID) & Account Status..."
 
 WS_STATUS="$(ve aidap DescribeWorkspaceDetail --WorkspaceId "$WORKSPACE_ID" "${VE_FLAGS[@]}" --query "Result.Workspace.WorkspaceStatus" --output text)"
@@ -77,7 +80,7 @@ fi
 for attempt in $(seq 1 36); do
   WS_STATUS="$(ve aidap DescribeWorkspaceDetail --WorkspaceId "$WORKSPACE_ID" "${VE_FLAGS[@]}" --query "Result.Workspace.WorkspaceStatus" --output text)"
   BR_STATUS="$(
-    byted-supabase-cli branches list --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null \
+    aidap_cli branches list --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null \
       | aidap_branch_status "$BRANCH_ID" || printf 'Unknown\n'
   )"
   echo "  Attempt $attempt/36 -> Workspace=$WS_STATUS, Branch=$BR_STATUS"
@@ -96,19 +99,19 @@ if ! aidap_target_ready "$WS_STATUS" "$BR_STATUS"; then
 fi
 
 # Link workspace in current workdir for CLI commands that expect linked context
-byted-supabase-cli link --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || true
+aidap_cli link --workspace-id "$WORKSPACE_ID" "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || true
 
 # ============================================================================
 # 2. Ensure Public Endpoint & Idle Auto-Suspend Cost Protection
 # ============================================================================
 log "2/8 Ensuring Public Endpoint & Idle Auto-Sleep (${SUSPEND_TIMEOUT}s)..."
 
-byted-supabase-cli endpoints enable-public \
+aidap_cli endpoints enable-public \
   --workspace-id "$WORKSPACE_ID" \
   --branch-id "$BRANCH_ID" \
   "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || true
 
-byted-supabase-cli projects settings compute \
+aidap_cli projects settings compute \
   --workspace-id "$WORKSPACE_ID" \
   --service-type Supabase \
   --min-cu 0.5 \
@@ -116,7 +119,7 @@ byted-supabase-cli projects settings compute \
   --suspend-timeout-seconds "$SUSPEND_TIMEOUT" \
   "${SUPA_FLAGS[@]}" --yes >/dev/null 2>&1 || echo "  Note: Supabase compute auto-sleep setting unchanged or already applied."
 
-byted-supabase-cli projects settings compute \
+aidap_cli projects settings compute \
   --workspace-id "$WORKSPACE_ID" \
   --service-type Database \
   --min-cu 0.25 \
@@ -166,23 +169,22 @@ fi
 PRISMA_SCHEMA="$ROOT_DIR/services/api-server/prisma/schema.prisma"
 
 USER_TABLE_EXISTS="$(
-  byted-supabase-cli db query "SELECT count(*)::int AS cnt FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';" \
+  aidap_cli db query "SELECT count(*)::int AS cnt FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';" \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
-    "${SUPA_FLAGS[@]}" -o json 2>/dev/null | python3 -c '
+    "${SUPA_FLAGS[@]}" -o json | python3 -c '
 import json, sys
-d = json.loads(sys.stdin.read() or "{}")
-rows = d.get("rows") if isinstance(d, dict) else d
-cnt = int(rows[0].get("cnt", 0)) if isinstance(rows, list) and rows else 0
-print("yes" if cnt > 0 else "no")
-' || echo "no"
+d = json.load(sys.stdin)
+rows = d["rows"] if isinstance(d, dict) else d
+print("yes" if int(rows[0]["cnt"]) > 0 else "no")
+'
 )"
 
 if [[ -f "$PRISMA_SCHEMA" ]]; then
   if [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
     # AIDAP pre-populates `public.health_check`, which triggers Prisma P3005 on initial deploy
     # unless baseline DDL is applied and marked resolved first.
-    byted-supabase-cli db query -f "$BASELINE_SQL" \
+    aidap_cli db query -f "$BASELINE_SQL" \
       --workspace-id "$WORKSPACE_ID" \
       --branch-id "$BRANCH_ID" \
       "${SUPA_FLAGS[@]}" -o json >/dev/null
@@ -195,28 +197,32 @@ if [[ -f "$PRISMA_SCHEMA" ]]; then
   fi
   npx --prefix "$ROOT_DIR/services/api-server" prisma migrate deploy --schema "$PRISMA_SCHEMA"
 elif [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
-  byted-supabase-cli db query -f "$BASELINE_SQL" \
+  aidap_cli db query -f "$BASELINE_SQL" \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
     "${SUPA_FLAGS[@]}" -o json >/dev/null
 fi
 
 if [[ -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" ]]; then
-  byted-supabase-cli db query -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" \
+  aidap_cli db query -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
     "${SUPA_FLAGS[@]}" -o json >/dev/null
 fi
 
 if [[ -f "$ROOT_DIR/infra/aidap/init-aidap-cloud.sql" ]]; then
-  byted-supabase-cli db query -f "$ROOT_DIR/infra/aidap/init-aidap-cloud.sql" \
+  aidap_cli db query -f "$ROOT_DIR/infra/aidap/init-aidap-cloud.sql" \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
     "${SUPA_FLAGS[@]}" -o json >/dev/null
 fi
 
+aidap_cli db query -f "$ROOT_DIR/infra/aidap/product-pool.sql" \
+  --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" \
+  "${SUPA_FLAGS[@]}" -o json >/dev/null
+
 echo "  Verified Storage Buckets:"
-byted-supabase-cli storage buckets list "${SUPA_FLAGS[@]}" -o json | python3 -c '
+aidap_cli storage buckets list "${SUPA_FLAGS[@]}" -o json | python3 -c '
 import json, sys
 data = json.loads(sys.stdin.read() or "[]")
 items = data if isinstance(data, list) else data.get("buckets", [])
@@ -237,12 +243,12 @@ cat >"$AUTH_PATCH_FILE" <<'JSON'
   "disable_signup": false
 }
 JSON
-byted-supabase-cli auth config set \
+aidap_cli auth config set \
   --workspace-id "$WORKSPACE_ID" \
   --branch-id "$BRANCH_ID" \
   --from-json "$AUTH_PATCH_FILE" \
   "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || \
-byted-supabase-cli auth config set \
+aidap_cli auth config set \
   enable_anonymous_users=true \
   mailer_autoconfirm=true \
   --workspace-id "$WORKSPACE_ID" \
@@ -250,7 +256,7 @@ byted-supabase-cli auth config set \
   "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
 rm -f "$AUTH_PATCH_FILE"
 
-byted-supabase-cli ai-gateway quota set-default \
+aidap_cli ai-gateway quota set-default \
   --workspace-id "$WORKSPACE_ID" \
   --branch-id "$BRANCH_ID" \
   --token-limit 5000000 \
@@ -274,6 +280,9 @@ log "5/8 Checking NestJS API Server Cloud Compute Deployment (veFaaS)..."
 
 UPSTREAM_API_BASE_URL="${UPSTREAM_API_BASE_URL:-}"
 if [[ -d "$ROOT_DIR/services/api-server/dist" && "$(uname -s)" == "Linux" ]]; then
+  if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; then
+    VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" --yes >/dev/null
+  fi
   STAGE_DIR="$(mktemp -d)"
   cp -R "$ROOT_DIR/services/api-server/dist" "$STAGE_DIR/dist"
   cp -R "$ROOT_DIR/services/api-server/prisma" "$STAGE_DIR/prisma"
@@ -386,6 +395,7 @@ fi
 log "6/8 Deploying AIDAP Edge Functions & Custom Routes..."
 
 SECRET_FILE="$(mktemp)"
+trap 'rm -f "$SECRET_FILE"' EXIT
 python3 - "$SECRET_FILE" <<'PY'
 import os, sys
 target = sys.argv[1]
@@ -405,15 +415,16 @@ with open(target, "w", encoding="utf-8") as f:
             f.write(f"{k}={clean}\n")
 PY
 
-byted-supabase-cli secrets set \
+aidap_cli secrets set \
   --env-file "$SECRET_FILE" \
   --workspace-id "$WORKSPACE_ID" \
   --branch-id "$BRANCH_ID" \
   "${SUPA_FLAGS[@]}" >/dev/null
 rm -f "$SECRET_FILE"
+trap - EXIT
 
 if [[ -f "$ROOT_DIR/supabase/functions/aidap-health/index.ts" ]]; then
-  byted-supabase-cli functions deploy aidap-health \
+  aidap_cli functions deploy aidap-health \
     --no-verify-jwt \
     --runtime deno \
     --workspace-id "$WORKSPACE_ID" \
@@ -422,7 +433,7 @@ if [[ -f "$ROOT_DIR/supabase/functions/aidap-health/index.ts" ]]; then
 fi
 
 if [[ -f "$ROOT_DIR/supabase/functions/api-proxy/index.ts" ]]; then
-  byted-supabase-cli functions deploy api-proxy \
+  aidap_cli functions deploy api-proxy \
     --no-verify-jwt \
     --runtime deno \
     --workspace-id "$WORKSPACE_ID" \
@@ -430,7 +441,7 @@ if [[ -f "$ROOT_DIR/supabase/functions/api-proxy/index.ts" ]]; then
     "${SUPA_FLAGS[@]}"
 fi
 
-byted-supabase-cli custom-routes upsert \
+aidap_cli custom-routes upsert \
   --name dresswell-aidap-health \
   --path /aidap-health \
   --method GET,OPTIONS \
@@ -439,9 +450,9 @@ byted-supabase-cli custom-routes upsert \
   --strip-path \
   --workspace-id "$WORKSPACE_ID" \
   --branch-id "$BRANCH_ID" \
-  "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
+  "${SUPA_FLAGS[@]}" >/dev/null
 
-byted-supabase-cli custom-routes upsert \
+aidap_cli custom-routes upsert \
   --name dresswell-api-v1 \
   --path /api/v1 \
   --method GET,POST,PUT,PATCH,DELETE,OPTIONS \
@@ -450,7 +461,7 @@ byted-supabase-cli custom-routes upsert \
   --strip-path=false \
   --workspace-id "$WORKSPACE_ID" \
   --branch-id "$BRANCH_ID" \
-  "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
+  "${SUPA_FLAGS[@]}" >/dev/null
 
 # ============================================================================
 # 7. Deploy & Bind Web Frontend (`apps/judge-entry-web`) to AIDAP IGA Pages
@@ -459,7 +470,7 @@ log "7/8 Deploying & Binding Frontend to AIDAP IGA Pages..."
 
 WEB_DIST="$ROOT_DIR/apps/judge-entry-web/dist"
 if [[ -d "$WEB_DIST" ]]; then
-  UPLOAD_JSON="$(byted-supabase-cli pages upload "$WEB_DIST" "${SUPA_FLAGS[@]}" -o json)"
+  UPLOAD_JSON="$(aidap_cli pages upload "$WEB_DIST" "${SUPA_FLAGS[@]}" -o json)"
   RESOURCE_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
@@ -469,7 +480,7 @@ for k in ("ProjectDeployResourceID", "resource_id", "ResourceId", "id"):
 ' <<<"$UPLOAD_JSON")"
 
   if [[ -n "$RESOURCE_ID" ]]; then
-    BINDING_JSON="$(byted-supabase-cli pages binding --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
+    BINDING_JSON="$(aidap_cli pages binding --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
     PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
@@ -478,7 +489,7 @@ print(p.get("PagesProjectID") or p.get("ProjectId") or p.get("id") or "")
 ' <<<"$BINDING_JSON")"
 
     if [[ -z "$PAGES_PROJECT_ID" ]]; then
-      CREATE_JSON="$(byted-supabase-cli pages create dresswell-web --resource-id "$RESOURCE_ID" --no-deploy "${SUPA_FLAGS[@]}" -o json)"
+      CREATE_JSON="$(aidap_cli pages create dresswell-web --resource-id "$RESOURCE_ID" --no-deploy "${SUPA_FLAGS[@]}" -o json)"
       PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
@@ -487,7 +498,7 @@ for k in ("PagesProjectID", "ProjectId", "project_id", "id"):
         print(d[k]); break
 ' <<<"$CREATE_JSON")"
       if [[ -n "$PAGES_PROJECT_ID" ]]; then
-        byted-supabase-cli pages bind "$PAGES_PROJECT_ID" \
+        aidap_cli pages bind "$PAGES_PROJECT_ID" \
           --workspace-id "$WORKSPACE_ID" \
           --branch-id "$BRANCH_ID" \
           --framework-prefix VITE_ \
@@ -496,11 +507,11 @@ for k in ("PagesProjectID", "ProjectId", "project_id", "id"):
     fi
 
     if [[ -n "$PAGES_PROJECT_ID" ]]; then
-      byted-supabase-cli pages sync \
+      aidap_cli pages sync \
         --workspace-id "$WORKSPACE_ID" \
         --branch-id "$BRANCH_ID" \
         "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
-      byted-supabase-cli pages deploy "$PAGES_PROJECT_ID" \
+      aidap_cli pages deploy "$PAGES_PROJECT_ID" \
         --resource-id "$RESOURCE_ID" \
         "${SUPA_FLAGS[@]}"
       echo "  Deployed IGA Pages project: $PAGES_PROJECT_ID"
@@ -529,5 +540,6 @@ fi
 if ! aidap_verify_endpoints "$SUPABASE_URL"; then
   exit 1
 fi
+python3 "$ROOT_DIR/infra/aidap/verify-product-pool.py"
 
 log "AIDAP Cloud Initialization & Auto-Deployment Completed Successfully!"
