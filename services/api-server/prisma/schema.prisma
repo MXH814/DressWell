@@ -1,0 +1,706 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  role            String               @default("member")
+  candidates      PurchaseCandidate[]
+  outfits         Outfit[]
+  receipts        WriteReceipt[]
+  eligibility     CouponEligibility[]
+  changes         QuoteStatusChange[]
+  id              String               @id
+  authUserId      String               @unique
+  authProvider    String               @default("supabase")
+  email           String?              @unique
+  phone           String?
+  displayName     String?
+  avatarAssetId   String?
+  isAnonymous     Boolean              @default(false)
+  status          String               @default("active")
+  metadata        Json                 @default("{}")
+  createdAt       DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
+  ownedAssets     ImageAsset[]         @relation("OwnedImageAssets")
+  wardrobeItems   WardrobeItem[]
+  sessions        QuerySession[]
+  profileBlocks   UserProfileBlock[]
+  profileIndexes  UserProfileIndex[]
+  memoryProposals UserMemoryProposal[]
+  auditLogs       UserMemoryAuditLog[]
+
+  @@index([authProvider, authUserId])
+  @@index([status])
+}
+
+model ImageAsset {
+  candidates                    PurchaseCandidate[]
+  id                            String                         @id
+  ownerUserId                   String?
+  assetGroupId                  String
+  variantType                   String
+  visibility                    String                         @default("private")
+  isPrimaryRecognitionAsset     Boolean                        @default(false)
+  sourceType                    String?
+  storageProvider               String                         @default("supabase")
+  bucketGroup                   String
+  bucketName                    String?
+  objectKey                     String
+  mimeType                      String?
+  sizeBytes                     Int?
+  width                         Int?
+  height                        Int?
+  sha256                        String?
+  uploadStatus                  String                         @default("uploaded")
+  metadata                      Json                           @default("{}")
+  createdAt                     DateTime                       @default(now()) @db.Timestamptz(6)
+  updatedAt                     DateTime                       @default(now()) @updatedAt @db.Timestamptz(6)
+  deletedAt                     DateTime?                      @db.Timestamptz(6)
+  owner                         User?                          @relation("OwnedImageAssets", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  sessions                      QuerySession[]
+  queryImagePreprocessSnapshots QueryImagePreprocessSnapshot[]
+  wardrobeItems                 WardrobeItem[]                 @relation("WardrobePrimaryAsset")
+
+  @@index([ownerUserId, createdAt])
+  @@index([ownerUserId, deletedAt, createdAt])
+  @@index([bucketGroup, objectKey])
+  @@index([assetGroupId, variantType])
+  @@index([visibility, uploadStatus])
+}
+
+model WardrobeItem {
+  wearability        String             @default("wearable")
+  measurements       Json               @default("[]")
+  slots              OutfitSlot[]
+  purchase           PurchaseCandidate?
+  id                 String             @id
+  userId             String
+  primaryAssetId     String?
+  title              String
+  category           String
+  brand              String?
+  colorFamily        String?
+  color              String?
+  size               String?
+  seasonTags         String[]           @default([])
+  styleTags          String[]           @default([])
+  sceneTags          String[]           @default([])
+  attributes         Json               @default("{}")
+  notes              String?
+  embeddingProvider  String?
+  embeddingModel     String?
+  embeddingDimension Int?
+  embeddingVector    Float[]            @default([])
+  status             String             @default("active")
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  primaryAsset       ImageAsset?        @relation("WardrobePrimaryAsset", fields: [primaryAssetId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, id])
+  @@index([userId, status, wearability, category])
+  @@index([userId, status, createdAt])
+  @@index([userId, category])
+  @@index([primaryAssetId])
+}
+
+model QuerySession {
+  id                            String                         @id
+  assetId                       String?
+  userId                        String?
+  status                        String
+  stage                         String
+  entrySource                   String
+  categoryHint                  String?
+  currentTurnIndex              Int                            @default(0)
+  degraded                      Boolean                        @default(false)
+  startedAt                     DateTime                       @default(now()) @db.Timestamptz(6)
+  lastActiveAt                  DateTime                       @default(now()) @updatedAt @db.Timestamptz(6)
+  imageAsset                    ImageAsset?                    @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  user                          User?                          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  profileSnapshot               ProductProfileSnapshot?
+  turns                         SessionTurn[]
+  filterSnapshots               FilterSnapshot[]
+  candidateSnapshots            CandidateSnapshot[]
+  fallbackSnapshots             FallbackSnapshot[]
+  conversationMessages          ConversationMessage[]
+  conversationSummaries         ConversationSummary[]
+  memoryProposals               UserMemoryProposal[]
+  queryImagePreprocessSnapshots QueryImagePreprocessSnapshot[]
+  candidatePaginationCursors    CandidatePaginationCursor[]
+  cartItems                     SessionCartItem[]
+
+  @@index([userId, lastActiveAt])
+  @@index([assetId])
+}
+
+model QueryImagePreprocessSnapshot {
+  id                  String       @id
+  sessionId           String
+  assetId             String?
+  cropAssetId         String?
+  selectedBox         Json         @default("{}")
+  detectedBoxes       Json         @default("[]")
+  selectionSource     String
+  status              String
+  imageWidth          Int?
+  imageHeight         Int?
+  embeddingProvider   String?
+  embeddingModel      String?
+  embeddingDimension  Int?
+  embeddingVectorHash String?
+  embeddingVector     Float[]      @default([])
+  cropImageRef        Json         @default("{}")
+  rawMetadata         Json         @default("{}")
+  createdAt           DateTime     @default(now()) @db.Timestamptz(6)
+  session             QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  asset               ImageAsset?  @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, createdAt])
+  @@index([sessionId, status, createdAt])
+  @@index([assetId])
+}
+
+model ProductProfileSnapshot {
+  id          String       @id
+  sessionId   String       @unique
+  category    String
+  brand       String?
+  size        String?
+  color       String?
+  keywords    String[]     @default([])
+  styleTags   String[]     @default([])
+  sceneTags   String[]     @default([])
+  confidence  Float?
+  rawMetadata Json         @default("{}")
+  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime     @default(now()) @updatedAt @db.Timestamptz(6)
+  session     QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model SessionTurn {
+  id           String       @id
+  sessionId    String
+  turnIndex    Int
+  message      String
+  parsedFilter Json         @default("{}")
+  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+  session      QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, turnIndex])
+}
+
+model ConversationMessage {
+  id        String       @id
+  sessionId String
+  turnIndex Int
+  role      String
+  content   String
+  metadata  Json         @default("{}")
+  createdAt DateTime     @default(now()) @db.Timestamptz(6)
+  session   QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, turnIndex])
+  @@index([sessionId, createdAt])
+}
+
+model ConversationSummary {
+  id               String       @id
+  sessionId        String
+  summaryText      String
+  summaryData      Json         @default("{}")
+  coveredTurnIndex Int
+  createdAt        DateTime     @default(now()) @db.Timestamptz(6)
+  session          QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, coveredTurnIndex])
+}
+
+model UserProfileBlock {
+  id            String             @id
+  userId        String
+  blockType     String
+  scope         String             @default("global")
+  payload       Json               @default("{}")
+  source        String
+  confidence    Float              @default(1)
+  sensitivity   String             @default("low")
+  schemaVersion String
+  status        String             @default("active")
+  createdAt     DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  indexes       UserProfileIndex[]
+
+  @@index([userId, blockType])
+  @@index([userId, scope, status])
+}
+
+model UserProfileIndex {
+  id        String           @id
+  userId    String
+  blockId   String
+  key       String
+  value     String
+  scope     String           @default("global")
+  blockType String
+  createdAt DateTime         @default(now()) @db.Timestamptz(6)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  block     UserProfileBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
+
+  @@index([userId, key, value])
+  @@index([blockId])
+}
+
+model UserMemoryProposal {
+  id            String        @id
+  userId        String
+  sessionId     String?
+  turnIndex     Int?
+  blockType     String
+  scope         String        @default("global")
+  payload       Json          @default("{}")
+  sourceText    String?
+  reason        String?
+  status        String        @default("pending")
+  confidence    Float         @default(0.7)
+  sensitivity   String        @default("low")
+  schemaVersion String
+  createdAt     DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime      @default(now()) @updatedAt @db.Timestamptz(6)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session       QuerySession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([sessionId])
+}
+
+model UserMemoryAuditLog {
+  id         String   @id
+  userId     String
+  blockId    String?
+  proposalId String?
+  action     String
+  source     String
+  beforeData Json     @default("{}")
+  afterData  Json     @default("{}")
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([blockId])
+  @@index([proposalId])
+}
+
+model FilterSnapshot {
+  id                      String       @id
+  sessionId               String
+  turnIndex               Int
+  priceMin                String?
+  priceMax                String?
+  timeConstraintDays      Int?
+  urgentDeliveryPreferred Boolean      @default(false)
+  stockOnly               Boolean      @default(false)
+  shopType                String?
+  color                   String?
+  brand                   String?
+  platform                String?
+  sortRule                String       @default("relevance_desc")
+  rawState                Json         @default("{}")
+  createdAt               DateTime     @default(now()) @db.Timestamptz(6)
+  session                 QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, turnIndex])
+}
+
+model CandidateSnapshot {
+  id                String                      @id
+  sessionId         String
+  turnIndex         Int
+  degraded          Boolean                     @default(false)
+  appliedFilter     Json                        @default("{}")
+  createdAt         DateTime                    @default(now()) @db.Timestamptz(6)
+  session           QuerySession                @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  items             CandidateItem[]
+  paginationCursors CandidatePaginationCursor[]
+
+  @@index([sessionId, turnIndex])
+}
+
+model CandidateItem {
+  id                    String            @id
+  snapshotId            String
+  title                 String
+  platformName          String
+  amount                String
+  amountValue           Float             @default(0)
+  currency              String            @default("CNY")
+  shopName              String?
+  shopType              String?
+  stockStatus           String
+  coverImageUrl         String?
+  productUrl            String?
+  matchSummary          Json              @default("{}")
+  normalizedAttributes  Json              @default("{}")
+  rawPayload            Json              @default("{}")
+  recommendationReasons String[]          @default([])
+  rank                  Int?
+  pageIndex             Int?
+  productPoolKey        String?
+  createdAt             DateTime          @default(now()) @db.Timestamptz(6)
+  snapshot              CandidateSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  cartItems             SessionCartItem[]
+
+  @@index([snapshotId])
+  @@index([snapshotId, rank])
+  @@index([snapshotId, amountValue])
+  @@index([productPoolKey])
+}
+
+model SessionCartItem {
+  id              String        @id
+  sessionId       String
+  candidateItemId String
+  source          String?
+  createdAt       DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime      @default(now()) @updatedAt @db.Timestamptz(6)
+  session         QuerySession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  candidateItem   CandidateItem @relation(fields: [candidateItemId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, candidateItemId])
+  @@index([sessionId, createdAt])
+  @@index([candidateItemId])
+}
+
+model CandidatePaginationCursor {
+  id                   String            @id
+  sessionId            String
+  candidateSnapshotId  String
+  preprocessSnapshotId String?
+  filterHash           String
+  offset               Int               @default(0)
+  limit                Int               @default(30)
+  sortRule             String?
+  exhausted            Boolean           @default(false)
+  expiresAt            DateTime          @db.Timestamptz(6)
+  rawMetadata          Json              @default("{}")
+  createdAt            DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime          @default(now()) @updatedAt @db.Timestamptz(6)
+  session              QuerySession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  candidateSnapshot    CandidateSnapshot @relation(fields: [candidateSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([candidateSnapshotId])
+  @@index([expiresAt])
+}
+
+model ProductImportBatch {
+  id             String                @id
+  batchSource    String
+  status         String                @default("completed")
+  totalCount     Int                   @default(0)
+  succeededCount Int                   @default(0)
+  failedCount    Int                   @default(0)
+  rawMetadata    Json                  @default("{}")
+  createdAt      DateTime              @default(now()) @db.Timestamptz(6)
+  products       Product[]
+  tagAudits      ProductTagAudit[]
+  changes        ProductImportChange[]
+
+  @@index([createdAt])
+}
+
+model ProductPoolStatsSnapshot {
+  id          String   @id
+  payload     Json     @default("{}")
+  generatedAt DateTime @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+model ProductImportChange {
+  id           String             @id
+  batchId      String
+  productId    String
+  action       String
+  beforeData   Json               @default("{}")
+  afterData    Json               @default("{}")
+  rolledBackAt DateTime?          @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
+  batch        ProductImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId, createdAt])
+  @@index([productId])
+}
+
+model Product {
+  id               String                  @id
+  importBatchId    String?
+  externalId       String?
+  platform         String
+  title            String
+  priceAmount      String
+  priceValue       Float                   @default(0)
+  currency         String                  @default("CNY")
+  stockStatus      String
+  shopName         String?
+  shopType         String?
+  productUrl       String
+  sourceImageUrl   String?
+  imageBucketGroup String?
+  imageObjectKey   String?
+  imagePublicUrl   String?
+  tagStatus        String                  @default("pending")
+  brand            String?
+  category         String?
+  modelLine        String?
+  colorFamily      String?
+  colorway         String?
+  shoeType         String?
+  keywords         String[]                @default([])
+  normalizedTags   Json                    @default("{}")
+  rawPayload       Json                    @default("{}")
+  tagConfidence    Float?
+  createdAt        DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime                @default(now()) @updatedAt @db.Timestamptz(6)
+  importBatch      ProductImportBatch?     @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  tagAudits        ProductTagAudit[]
+  embeddings       ProductImageEmbedding[]
+
+  @@unique([platform, externalId])
+  @@index([platform])
+  @@index([platform, externalId])
+  @@index([tagStatus])
+  @@index([tagStatus, category])
+  @@index([tagStatus, platform])
+  @@index([tagStatus, updatedAt])
+  @@index([category, priceValue])
+  @@index([brand, category])
+  @@index([modelLine])
+}
+
+model ProductTagAudit {
+  id            String              @id
+  productId     String?
+  importBatchId String?
+  status        String
+  modelAData    Json                @default("{}")
+  modelBData    Json                @default("{}")
+  consensusData Json                @default("{}")
+  conflictData  Json                @default("{}")
+  createdAt     DateTime            @default(now()) @db.Timestamptz(6)
+  product       Product?            @relation(fields: [productId], references: [id], onDelete: SetNull)
+  importBatch   ProductImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@index([productId])
+  @@index([importBatchId])
+}
+
+model ProductImageEmbedding {
+  id               String   @id
+  productId        String
+  styleId          String?
+  imageRole        String   @default("main")
+  embeddingKind    String   @default("multimodal")
+  sourceImageUrl   String?
+  imageBucketGroup String?
+  imageObjectKey   String?
+  provider         String
+  modelName        String?
+  dimension        Int
+  vector           Float[]  @default([])
+  vectorHash       String?
+  qualityScore     Float?
+  preprocessMeta   Json     @default("{}")
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([productId, styleId])
+  @@index([productId, embeddingKind])
+  @@index([embeddingKind])
+  @@index([embeddingKind, provider, dimension])
+  @@index([embeddingKind, provider, dimension, id])
+  @@index([embeddingKind, provider, dimension, productId])
+  @@index([provider])
+}
+
+model ExternalSnapshot {
+  id           String   @id
+  provider     String
+  requestData  Json     @default("{}")
+  responseData Json     @default("{}")
+  status       String
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model FallbackSnapshot {
+  id        String       @id
+  sessionId String
+  reason    String
+  payload   Json         @default("{}")
+  createdAt DateTime     @default(now()) @db.Timestamptz(6)
+  session   QuerySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+model WriteReceipt {
+  userId      String
+  operation   String
+  key         String   @db.Uuid
+  fingerprint String
+  result      Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  owner       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, operation, key])
+  @@index([createdAt])
+}
+
+model CatalogProduct {
+  id        String           @id
+  brand     String?
+  styleCode String
+  title     String
+  category  String
+  variants  ProductVariant[]
+  quotes    PriceQuote[]
+
+  @@index([styleCode, brand])
+}
+
+model ProductVariant {
+  id           String              @id
+  productId    String
+  color        String
+  size         String
+  measurements Json                @default("[]")
+  product      CatalogProduct      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quotes       PriceQuote[]
+  candidates   PurchaseCandidate[]
+
+  @@unique([productId, color, size])
+  @@unique([productId, id])
+}
+
+model PurchaseCandidate {
+  id                   String          @id @default(uuid())
+  userId               String
+  title                String
+  category             String
+  sourceUrl            String?
+  screenshotAssetId    String?
+  variantId            String?
+  spec                 Json?
+  state                String          @default("saved_candidate")
+  linkedWardrobeItemId String?
+  createdAt            DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime        @updatedAt @db.Timestamptz(6)
+  owner                User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  screenshot           ImageAsset?     @relation(fields: [screenshotAssetId], references: [id], onDelete: Restrict)
+  variant              ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  item                 WardrobeItem?   @relation(fields: [userId, linkedWardrobeItemId], references: [userId, id], onDelete: Restrict)
+  slots                OutfitSlot[]
+
+  @@unique([userId, id])
+  @@unique([userId, linkedWardrobeItemId])
+  @@index([userId, state, createdAt])
+}
+
+model Outfit {
+  id               String          @id @default(uuid())
+  userId           String
+  occasion         String
+  manualConditions String[]
+  version          Int             @default(1)
+  savedAt          DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(6)
+  owner            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slots            OutfitSlot[]
+  feedback         TryOnFeedback[]
+
+  @@unique([userId, id])
+  @@index([userId, savedAt, id])
+}
+
+model OutfitSlot {
+  userId      String
+  outfitId    String
+  position    String
+  ordinal     Int                @db.SmallInt
+  locked      Boolean
+  itemId      String?
+  candidateId String?
+  snapshot    Json
+  assetId     String?
+  outfit      Outfit             @relation(fields: [userId, outfitId], references: [userId, id], onDelete: Cascade)
+  item        WardrobeItem?      @relation(fields: [userId, itemId], references: [userId, id], onDelete: Restrict)
+  candidate   PurchaseCandidate? @relation(fields: [userId, candidateId], references: [userId, id], onDelete: Restrict)
+
+  @@id([outfitId, position])
+}
+
+model TryOnFeedback {
+  id            String   @id @default(uuid())
+  outfitId      String
+  outfitVersion Int
+  text          String
+  items         Json
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  outfit        Outfit   @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+
+  @@index([outfitId, createdAt])
+}
+
+// Store CNY minor units exactly. Only the response mapper converts checked values to JSON numbers.
+model PriceQuote {
+  id              String              @id
+  productId       String
+  variantId       String?
+  platform        String
+  shopName        String
+  sourceUrl       String
+  listPriceMinor  BigInt?
+  shippingMinor   BigInt?
+  couponMinor     BigInt?
+  couponCondition String?
+  inventory       String
+  status          String              @default("active")
+  evidence        String
+  verifiedAt      DateTime?           @db.Timestamptz(6)
+  validUntil      DateTime?           @db.Timestamptz(6)
+  product         CatalogProduct      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant         ProductVariant?     @relation(fields: [productId, variantId], references: [productId, id], onDelete: Restrict)
+  eligibility     CouponEligibility[]
+  history         QuoteStatusChange[]
+
+  @@index([productId, evidence])
+}
+
+model CouponEligibility {
+  quoteId    String
+  userId     String
+  eligible   Boolean
+  validUntil DateTime   @db.Timestamptz(6)
+  quote      PriceQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  owner      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([quoteId, userId])
+}
+
+model QuoteStatusChange {
+  id        String     @id @default(uuid())
+  quoteId   String     @unique
+  userId    String
+  reason    String
+  changedAt DateTime   @default(now()) @db.Timestamptz(6)
+  quote     PriceQuote @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  actor     User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
