@@ -408,7 +408,9 @@ paths:
       summary: 生成搭配或尝试替换草稿中的一个位置
       description: >
         生成或替换只返回预览。提供 replacePosition 时同时提交当前 slots，返回完整组合，
-        除目标位置外的条目原样回传。目标位置没有可用替代时返回原组合并填入 missing。
+        除目标位置外的条目保持 position、source 与 locked 不变，其图片 assetId 保持不变。
+        目标位置没有可用替代时返回原组合并填入 missing。
+        两种情况下，私有图片的 signedUrl 和 expiresAt 均可随每次响应重新签发。
       x-release: v0.1
       x-uc: [UC-05, UC-08, UC-15]
       requestBody:
@@ -1222,9 +1224,10 @@ components:
       type: object
       additionalProperties: false
       required: [version]
-      anyOf:
-        - required: [source]
-        - required: [locked]
+      allOf:
+        - anyOf:
+            - required: [source]
+            - required: [locked]
       properties:
         version: { $ref: '#/components/schemas/OutfitVersion' }
         source: { $ref: '#/components/schemas/SlotSource' }
