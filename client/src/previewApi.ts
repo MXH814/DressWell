@@ -1,0 +1,96 @@
+export type Session = { accessToken: string; refreshToken: string };
+type Source = { type: 'wardrobe'; itemId: string } | { type: 'candidate'; candidateId: string };
+export type Slot = {
+  position: string;
+  source: Source;
+  locked: boolean;
+  availability: string;
+  snapshot: { title: string };
+  image: { signedUrl: string | null } | null;
+};
+type Suggestion = { slots: Slot[]; missing: { position: string; reason: string }[] };
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+async function post(path: string, body: unknown, token?: string) {
+  const response = await fetch('/api/v1/' + path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: 'Bearer ' + token }),
+    },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.success !== true || !result.data) {
+    const message = response.status === 503 ? '衣橱服务暂时不可用，请稍后重试。' :
+      result?.error?.message || '接口暂时无法返回预览，请重试。';
+    throw new ApiError(response.status, result?.error?.code || '', message);
+  }
+  return result.data;
+}
+
+export async function startSession(credentials: { email: string; password: string } | { refreshToken: string }): Promise<Session> {
+  const result = await post('auth/' + ('email' in credentials ? 'login' : 'refresh'), credentials);
+  if (typeof result.accessToken !== 'string' || !result.accessToken ||
+      typeof result.refreshToken !== 'string' || !result.refreshToken) throw new Error('登录信息无效，请重新登录。');
+  return { accessToken: result.accessToken, refreshToken: result.refreshToken };
+}
+
+function validSlot(slot: Slot) {
+  const source = slot?.source;
+  const id = source?.type === 'wardrobe' ? source.itemId : source?.type === 'candidate' ? source.candidateId : null;
+  return typeof id === 'string' && id.length > 0 && typeof slot.position === 'string' &&
+    typeof slot.locked === 'boolean' && typeof slot.snapshot?.title === 'string' &&
+    typeof slot.availability === 'string' && (slot.image === null || slot.image?.signedUrl === null ||
+      typeof slot.image?.signedUrl === 'string');
+}
+
+function sameSource(a: Source, b: Source) {
+  return a.type === 'wardrobe' ? b.type === 'wardrobe' && a.itemId === b.itemId :
+    b.type === 'candidate' && a.candidateId === b.candidateId;
+}
+
+export async function suggest(accessToken: string, current?: Slot[]): Promise<Suggestion> {
+  const body = {
+    occasion: '日常', manualConditions: [],
+    ...(current && {
+      slots: current.map(({ position, source }) => ({
+        position, locked: position !== 'shoes',
+        source: source.type === 'wardrobe' ? { type: source.type, itemId: source.itemId } :
+          { type: source.type, candidateId: source.candidateId },
+      })),
+      replacePosition: 'shoes',
+    }),
+  };
+  const data = await post('outfits/suggestions', body, accessToken) as Suggestion;
+  if (!Array.isArray(data.slots) || !data.slots.every(validSlot) ||
+      new Set(data.slots.map(s => s.position)).size !== data.slots.length ||
+      !Array.isArray(data.missing) || !data.missing.every(m => typeof m?.position === 'string' && typeof m.reason === 'string')) {
+    throw new Error('搭配数据不完整，请重试。');
+  }
+  if (!current) return data;
+  const missingShoes = data.missing.some(m => m.position === 'shoes');
+  const returned = new Map(data.slots.map(slot => [slot.position, slot]));
+  const mismatch = () => new Error('换鞋结果与当前搭配不符，已保留原搭配。');
+  if (returned.size !== current.length) throw mismatch();
+  const slots = current.map(slot => {
+    const next = returned.get(slot.position);
+    if (!next) throw mismatch();
+    const unchanged = sameSource(slot.source, next.source);
+    if (slot.position === 'shoes' && !missingShoes) {
+      if (next.availability !== 'wearable' || next.locked || unchanged) throw mismatch();
+      return next;
+    }
+    if (!unchanged || (slot.position !== 'shoes' && !next.locked)) throw mismatch();
+    return { ...slot, image: next.image };
+  });
+  return { slots, missing: data.missing };
+}

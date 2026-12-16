@@ -7,9 +7,11 @@ import { Mannequin } from './Mannequin';
 import loafers from './assets/loafers.webp';
 import sneakers from './assets/sneakers.webp';
 import './studio.css';
+import { PersonalPreview } from './PersonalPreview';
 
 function Studio() {
   const [pricing, setPricing] = useState(false);
+  const [personal, setPersonal] = useState(false);
   const [outfit, setOutfit] = useState(initialOutfit);
   const [shoes, setShoes] = useState(initialShoes);
   const [message, setMessage] = useState('');
@@ -33,6 +35,7 @@ function Studio() {
   }
 
   if (pricing) return <PriceComparison onBack={() => setPricing(false)} />;
+  if (personal) return <PersonalPreview onClose={() => setPersonal(false)} />;
 
   return (
     <main className="studio">
@@ -58,6 +61,7 @@ function Studio() {
             <option value="wearable">可穿</option><option value="unavailable">暂不可穿</option><option value="returned">已退货</option>
           </select>
         </label>)}
+        <button className="text-button" onClick={() => setPersonal(true)}>连接个人衣橱</button>
       </dialog>
     </main>
   );
