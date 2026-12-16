@@ -21,6 +21,18 @@ PROFILE_NAME="${VOLC_PROFILE_NAME:-dresswell-ci}"
 SUPA_FLAGS=(--region "$REGION" --workdir "$ROOT_DIR")
 VE_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION")
 
+# The API workflow must never silently downgrade to an Edge-only deployment.
+DEPLOY_MODE=infra
+if [[ -f "$ROOT_DIR/services/api-server/package.json" ]]; then
+  DEPLOY_MODE=full
+  if [[ "$(uname -s)" != Linux || ! -f "$ROOT_DIR/services/api-server/dist/src/main.js" ]]; then
+    echo "::error::Full deployment requires a built Linux API bundle." >&2
+    exit 1
+  fi
+  aidap_validate_upstream "${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
+fi
+echo "Deployment mode: $DEPLOY_MODE"
+
 if ! ve sts GetCallerIdentity "${VE_FLAGS[@]}" >/dev/null 2>&1; then
   # Fall back to active default profile (e.g. local `dresswell` console-login)
   VE_FLAGS=(--region "$REGION")
@@ -203,12 +215,9 @@ elif [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
     "${SUPA_FLAGS[@]}" -o json >/dev/null
 fi
 
-if [[ -f "$ROOT_DIR/infra/aidap/product-pool.sql" ]]; then
-  byted-supabase-cli db query -f "$ROOT_DIR/infra/aidap/product-pool.sql" \
-    --workspace-id "$WORKSPACE_ID" \
-    --branch-id "$BRANCH_ID" \
-    "${SUPA_FLAGS[@]}" -o json >/dev/null
-fi
+aidap_cli db query -f "$ROOT_DIR/infra/aidap/product-pool.sql" \
+  --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" \
+  "${SUPA_FLAGS[@]}" -o json >/dev/null
 
 if [[ -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" ]]; then
   aidap_cli db query -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" \
@@ -223,10 +232,6 @@ if [[ -f "$ROOT_DIR/infra/aidap/init-aidap-cloud.sql" ]]; then
     --branch-id "$BRANCH_ID" \
     "${SUPA_FLAGS[@]}" -o json >/dev/null
 fi
-
-aidap_cli db query -f "$ROOT_DIR/infra/aidap/product-pool.sql" \
-  --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" \
-  "${SUPA_FLAGS[@]}" -o json >/dev/null
 
 echo "  Verified Storage Buckets:"
 aidap_cli storage buckets list "${SUPA_FLAGS[@]}" -o json | python3 -c '
@@ -285,11 +290,11 @@ export CHAT_MODEL_API_KEY="${CHAT_MODEL_API_KEY:-$AI_GW_KEY}"
 # ============================================================================
 log "5/8 Checking NestJS API Server Cloud Compute Deployment (veFaaS)..."
 
-UPSTREAM_API_BASE_URL="${UPSTREAM_API_BASE_URL:-}"
-if [[ -d "$ROOT_DIR/services/api-server/dist" && "$(uname -s)" == "Linux" ]]; then
+if [[ "$DEPLOY_MODE" == full ]]; then
   if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; then
     VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" --yes >/dev/null
   fi
+  FUNC_ID="$(aidap_ensure_api_function "${VE_FLAGS[@]}")"
   STAGE_DIR="$(mktemp -d)"
   cp -R "$ROOT_DIR/services/api-server/dist" "$STAGE_DIR/dist"
   cp -R "$ROOT_DIR/services/api-server/prisma" "$STAGE_DIR/prisma"
@@ -335,72 +340,39 @@ print(json.dumps(envs))
 PY
 )"
 
-  FUNC_ID="$(ve vefaas ListFunctions "${VE_FLAGS[@]}" | python3 -c '
-import json, sys
-items = json.load(sys.stdin).get("Result", {}).get("Items", []) or []
-for fn in items:
-    if fn.get("Name") == "dresswell-api":
-        print(fn.get("Id", "")); break
-' || true)"
-
-  if [[ -z "$FUNC_ID" ]]; then
-    echo "  Creating veFaaS Webserver function 'dresswell-api'..."
-    CREATE_OUT="$(ve vefaas CreateFunction "${VE_FLAGS[@]}" \
-      --Name dresswell-api \
-      --Runtime native/v1 \
-      --Port 8000 \
-      --Command "bash ./run.sh" \
-      --MemoryMB 2048 \
-      --CpuMilli 1000 \
-      --RequestTimeout 60 \
-      --SourceType zip 2>&1 || true)"
-    FUNC_ID="$(ve vefaas ListFunctions "${VE_FLAGS[@]}" | python3 -c '
-import json, sys
-items = json.load(sys.stdin).get("Result", {}).get("Items", []) or []
-for fn in items:
-    if fn.get("Name") == "dresswell-api":
-        print(fn.get("Id", "")); break
-' || true)"
-    if [[ -z "$FUNC_ID" ]]; then
-      echo "::warning::veFaaS CreateFunction did not create dresswell-api: $CREATE_OUT"
-    fi
-  fi
-
-  if [[ -n "$FUNC_ID" ]]; then
-    ZIP_BYTES="$(wc -c < "$ZIP_PATH" | tr -d ' ')"
-    UPLOAD_URL="$(ve vefaas GetCodeUploadAddress "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --ContentLength "$ZIP_BYTES" 2>/dev/null | python3 -c '
+  ZIP_BYTES="$(wc -c < "$ZIP_PATH" | tr -d ' ')"
+  UPLOAD_URL="$(ve vefaas GetCodeUploadAddress "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --ContentLength "$ZIP_BYTES" 2>/dev/null | python3 -c '
 import json, sys
 res = json.loads(sys.stdin.read() or "{}").get("Result", {})
 print(res.get("UploadAddress") or res.get("InnerAddress") or "")
 ' || true)"
-    if [[ -n "$UPLOAD_URL" ]]; then
-      curl -fsSL -X PUT -H "Content-Length: $ZIP_BYTES" --upload-file "$ZIP_PATH" "$UPLOAD_URL" >/dev/null
-    else
-      ve vefaas push --id "$FUNC_ID" --source "$ZIP_PATH" --region "$REGION" --yes
-    fi
-    UPDATE_BODY="$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "SourceType": "tos", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")"
-    ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$UPDATE_BODY" >/dev/null 2>&1 || \
-      ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")" >/dev/null
-    ve vefaas Release "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --RevisionNumber 0 --MinInstance 0 --MaxInstance 10 --Description "GitHub Actions Auto-Release" >/dev/null
-    echo "  Released veFaaS function: $FUNC_ID"
+  if [[ -n "$UPLOAD_URL" ]]; then
+    curl -fsSL -X PUT -H "Content-Length: $ZIP_BYTES" --upload-file "$ZIP_PATH" "$UPLOAD_URL" >/dev/null
+  else
+    ve vefaas push --id "$FUNC_ID" --source "$ZIP_PATH" --region "$REGION" --yes
+  fi
+  UPDATE_BODY="$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "SourceType": "tos", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")"
+  ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$UPDATE_BODY" >/dev/null 2>&1 || \
+    ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")" >/dev/null
+  ve vefaas Release "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --RevisionNumber 0 --MinInstance 0 --MaxInstance 10 --Description "GitHub Actions Auto-Release" >/dev/null
+  echo "  Released veFaaS function: $FUNC_ID"
 
-    # Provision or reuse Serverless APIG Gateway if account balance permits
-    GW_ID="$(ve apig ListGateways "${VE_FLAGS[@]}" | python3 -c '
+  # Provision or reuse Serverless APIG Gateway if account balance permits
+  GW_ID="$(ve apig ListGateways "${VE_FLAGS[@]}" | python3 -c '
 import json, sys
 items = json.load(sys.stdin).get("Result", {}).get("Items", []) or []
 for gw in items:
     if gw.get("Name") == "dresswell-gw" and gw.get("Status") == "Running":
         print(gw.get("Id", "")); break
 ' || true)"
-    if [[ -z "$GW_ID" && -n "$VPC_ID" && -n "$SUBNET_ID" ]]; then
-      ve apig CreateGateway "${VE_FLAGS[@]}" --body "{\"Name\":\"dresswell-gw\",\"Region\":\"$REGION\",\"Type\":\"serverless\",\"Comments\":\"DressWell Serverless API Gateway\",\"NetworkSpec\":{\"VpcId\":\"$VPC_ID\",\"SubnetIds\":[\"$SUBNET_ID\"]}}" >/dev/null 2>&1 || \
-        echo "  Note: Serverless APIG creation skipped (requires account balance >= 100 CNY); AIDAP Custom Route + Edge Gateway remains active."
-    fi
+  if [[ -z "$GW_ID" && -n "$VPC_ID" && -n "$SUBNET_ID" ]]; then
+    ve apig CreateGateway "${VE_FLAGS[@]}" --body "{\"Name\":\"dresswell-gw\",\"Region\":\"$REGION\",\"Type\":\"serverless\",\"Comments\":\"DressWell Serverless API Gateway\",\"NetworkSpec\":{\"VpcId\":\"$VPC_ID\",\"SubnetIds\":[\"$SUBNET_ID\"]}}" >/dev/null 2>&1 || \
+      echo "  Note: Serverless APIG creation skipped (requires account balance >= 100 CNY); AIDAP Custom Route + Edge Gateway remains active."
   fi
 
   rm -rf "$STAGE_DIR" "$ZIP_PATH"
 else
-  echo "  Skipping Linux NestJS binary bundle (dist not built or running on non-Linux host)."
+  echo "  Infrastructure only: no API workspace in this checkout."
 fi
 
 # ============================================================================
@@ -419,7 +391,7 @@ pairs = {
     "AIDAP_BRANCH_ID": os.environ.get("AIDAP_BRANCH_ID", "br-zappy-cow-0c18ba64"),
     "DRESSWELL_BUCKET_USER_PHOTOS": os.environ.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS", "dresswell-user-photos"),
     "DRESSWELL_BUCKET_CATALOG_ASSETS": os.environ.get("SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS", "dresswell-catalog-assets"),
-    "UPSTREAM_API_BASE_URL": os.environ.get("UPSTREAM_API_BASE_URL", ""),
+    "UPSTREAM_API_BASE_URL": os.environ.get("UPSTREAM_API_BASE_URL") or None,
     "MAINTENANCE_API_TOKEN": os.environ.get("MAINTENANCE_API_TOKEN", ""),
 }
 with open(target, "w", encoding="utf-8") as f:
@@ -554,7 +526,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   } >>"$GITHUB_STEP_SUMMARY"
 fi
 
-if ! aidap_verify_endpoints "$SUPABASE_URL"; then
+if ! aidap_verify_endpoints "$SUPABASE_URL" "$DEPLOY_MODE"; then
   exit 1
 fi
 python3 "$ROOT_DIR/infra/aidap/verify-product-pool.py"

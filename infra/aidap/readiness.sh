@@ -32,6 +32,45 @@ aidap_probe_http() {
   fi
 }
 
+aidap_validate_upstream() {
+  python3 - "$1" <<'PYTHON'
+import os, sys
+from urllib.parse import urlsplit
+
+raw = os.getenv("UPSTREAM_API_BASE_URL", "")
+try:
+    url = urlsplit(raw)
+    gateway = urlsplit(sys.argv[1])
+    def endpoint(value):
+        return value.hostname, value.port or (443 if value.scheme == "https" else 80)
+    valid = (url.scheme in ("https", "http") and url.hostname and url.username is None
+             and not url.query and not url.fragment and not url.path.rstrip("/").endswith("/api/v1")
+             and not any(c.isspace() for c in raw)
+             and endpoint(url) != endpoint(gateway))
+except ValueError:
+    valid = False
+if not valid:
+    raise SystemExit("::error::Set UPSTREAM_API_BASE_URL to a separate API service root without /api/v1.")
+PYTHON
+}
+
+aidap_verify_public_examples() {
+  curl --silent --show-error --fail --connect-timeout 5 --max-time 20 \
+    "$1/api/v1/public/examples" | python3 -c '
+import json, sys
+try:
+    result = json.load(sys.stdin)
+    items = result["data"]["items"]
+    valid = (result["success"] is True and isinstance(items, list)
+             and any(item.get("exampleId") == "everyday-denim"
+                     and isinstance(item.get("slots"), list) and item["slots"] for item in items))
+except (ValueError, KeyError, TypeError, AttributeError):
+    valid = False
+if not valid:
+    raise SystemExit("::error::Gateway did not return the DressWell public outfit example.")
+'
+}
+
 aidap_verify_endpoints() {
   local base_url="$1" edge_url api_url edge_code api_code
   edge_url="$base_url/functions/v1/aidap-health"
@@ -50,5 +89,9 @@ aidap_verify_endpoints() {
     printf '::error::AIDAP readiness failed (Edge HTTP %s, API HTTP %s).\n' \
       "$edge_code" "$api_code" >&2
     return 1
+  fi
+  if [[ "${2:-infra}" == full ]]; then
+    aidap_verify_public_examples "$base_url" || return 1
+    echo "  GET /api/v1/public/examples -> verified DressWell API response"
   fi
 }
