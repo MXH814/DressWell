@@ -12,7 +12,8 @@ on:
       - '!infra/aidap/tests/**'
       - 'supabase/**'
       - 'services/api-server/**'
-      - 'apps/judge-entry-web/**'
+      - 'client/**'
+      - 'docs/api/openapi.yaml'
       - 'package.json'
       - 'package-lock.json'
   workflow_dispatch:
@@ -75,10 +76,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install dependencies & build app artifacts (when app code is present)
         run: |
@@ -86,11 +87,12 @@ jobs:
             npm ci
             npm --workspace services/api-server run prisma:generate
             npm run api:build
-            if [[ -f apps/judge-entry-web/package.json ]]; then
-              npm run web:build
-            fi
           else
-            echo "Application workspaces not yet merged; running AIDAP Cloud Infrastructure Bootstrap."
+            echo "API workspace not yet merged; running AIDAP Cloud Infrastructure Bootstrap."
+          fi
+          if [[ -f client/package-lock.json && -f client/package.json ]]; then
+            npm ci --prefix client
+            npm run build --prefix client
           fi
 
       - name: Install Volcano Engine & AIDAP CLIs
