@@ -42,6 +42,14 @@ jobs:
         with:
           deno-version: v2.x
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install OpenAPI schema validator when contract is present
+        if: hashFiles('docs/api/openapi.yaml') != ''
+        run: python3 -m pip install --disable-pip-version-check openapi-spec-validator==0.7.2
+
       - uses: supabase/setup-cli@v3
         with:
           version: '2.99.0'
