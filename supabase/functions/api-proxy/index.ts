@@ -1,3 +1,5 @@
+import { handlePool, PoolError, poolPath } from "./product-pool.ts";
+
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -209,6 +211,15 @@ async function handleRequest(req: Request): Promise<Response> {
 
   const url = new URL(req.url);
   const apiPath = resolveApiPath(url.pathname);
+  const pool = poolPath.exec(apiPath);
+  if (pool) {
+    try {
+      return jsonOk(await handlePool(req, pool));
+    } catch (error) {
+      if (error instanceof PoolError) return jsonFail(error.code, error.message, error.status);
+      throw error;
+    }
+  }
   const upstreamBase = (Deno.env.get("UPSTREAM_API_BASE_URL") ?? "").replace(
     /\/+$/,
     "",
