@@ -2,6 +2,10 @@
 
 **从挑衣比价到日常搭配，你的 AI 衣橱管家**
 
+**[客户端 API 契约（OpenAPI IDL）](docs/api/openapi.yaml)**
+
+这是客户端与服务端必须维护和遵守的**唯一接口规范**。新增或变更接口须同步更新 IDL，客户端调用、服务端实现和联调验收均以该文件为准。客户端需要新增接口或字段时，填写文件内的提需模板。
+
 **[第五课课堂汇报](docs/lesson-5-analysis-brief.md)** · [第四课课堂汇报](docs/lesson-4-modeling-brief.md)
 
 “穿好”是一款为日常买衣、搭衣的人设计的手机 App。买前，用合身旧衣对照尺码，把看中的款式和自己的衣服试搭，再比较同款、同色、同码的到手价。收货后，留下的衣物进入衣橱，买前存好的那套搭配也能接着用。
@@ -131,3 +135,4 @@ flowchart TD
 - **第一课立项**：用上面的四格漫画说明产品故事、拟交付增量及调研安排。
 - **第二课调研**：[八分钟调研讲解提纲](docs/lesson-2-research-brief.md)。按 3 分钟讲干系人与业务目标、3 分钟讲痛点证据、2 分钟讲典型故事的顺序。
 - **第三课需求**：[SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)和[需求追溯矩阵](docs/requirements-traceability.md)。讲用例图、核心场景和非功能需求。
+- **第六课概要设计**　[服务端架构](docs/server-architecture.md) · [数据库 ER 图与第三范式](docs/design/database-design.md) · [内部接口与异常复核](docs/design/internal-interfaces.md) · [客户端设计](docs/client-design.md) · [对外契约](docs/api/openapi.yaml)
