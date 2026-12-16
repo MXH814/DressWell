@@ -116,7 +116,8 @@ if [[ -n "${CLIENT_DIR:-}" || "$mode" == --serve ]]; then
   await_dresswell_ready
   kill -0 "$server_pid"
   if command -v deno >/dev/null; then
-    # Only the local listener address changes. Requests go through the real Edge handler.
+    # Keep relative imports beside the temporary Edge entry point.
+    cp "$root/supabase/functions/api-proxy/product-pool.ts" "$scratch/"
     sed 's/^Deno.serve(async/Deno.serve({hostname: "127.0.0.1", port: 55232}, async/' \
       "$root/supabase/functions/api-proxy/index.ts" >"$scratch/edge.ts"
     UPSTREAM_API_BASE_URL=http://127.0.0.1:55230 DENO_DIR="$scratch/deno" deno run \
@@ -131,7 +132,7 @@ fi
 if [[ -n "${CLIENT_DIR:-}" ]]; then
   mkdir "$scratch/client"
   cp -R "$CLIENT_DIR"/{package.json,package-lock.json,index.html,src,tsconfig.json} "$scratch/client/"
-  npm ci --prefix "$scratch/client" --no-audit --no-fund --prefer-offline
+  (cd "$scratch/client" && npm ci --no-audit --no-fund --prefer-offline)
   CLIENT_DIR="$scratch/client" node services/api-server/test/preview.mjs
 fi
 if [[ "$mode" == --serve ]]; then
