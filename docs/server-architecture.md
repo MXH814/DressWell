@@ -1,6 +1,6 @@
 # DressWell 服务端概要设计
 
-**2026-12-16 · 待评审**　[AI 穿搭、搜款与比价详解](design/styling-search-pricing.md) · [部署决策与迁移计划](design/server-decisions.md) · [需求追溯](requirements-traceability.md)
+**2026-12-16 · 第六课**　[数据库 ER 图与第三范式](design/database-design.md) · [内部接口与异常处理](design/internal-interfaces.md) · [AI 穿搭、搜款与比价详解](design/styling-search-pricing.md) · [部署决策与迁移计划](design/server-decisions.md) · [需求追溯](requirements-traceability.md)
 
 > “明天要走很多路，保留这条牛仔裤，换双适合下雨穿的鞋。家里没有就找一双，300 元以内。”
 
@@ -94,15 +94,17 @@ sequenceDiagram
 
 ## 3　让实物、商品和搭配保持各自的身份
 
+[数据库设计](design/database-design.md)列出了两张 ER 图和对应约束。下表包含后续提案，物理表与第五课分析类的名称并非一一对应。
+
 | 业务对象 | 存储建议 | 必须成立的约束 |
 | --- | --- | --- |
 | 平台刊登的商品 | 沿用基线 `Product`，代码中命名为 `Listing` | `platform + externalId` 只标识一条来源记录。保留原文、商品链接、图片链接、采集时间与批次 |
-| 标准款与规格 | 新增 `CatalogProduct → ProductVariant`，用 `ListingVariant` 记录来源 SKU、核实依据和有效性 | 对外 `productId` 指标准款。`variantId` 指确定的颜色和尺码，区分尺码体系。一条来源可提供多个规格 |
+| 标准款与规格 | 新增 `CatalogProduct → ProductVariant`，后续可用 `ListingVariant` 记录来源 SKU、核实依据和有效性 | 对外 `productId` 指标准款。`variantId` 指确定的颜色和尺码，区分尺码体系。一条来源可提供多个规格 |
 | 店铺报价 | `PriceQuote → QuoteStatusChange` | 每笔报价记录来源、规格证据、有效期、金额分项和状态。未映射记录不能进入有效排序 |
 | 搜索结果与收藏 | `CandidateSnapshot / CandidateItem` 保存当轮命中。另建 `PurchaseCandidate` 保存用户主动收藏 | 搜索翻页、索引刷新或会话清理都不能删除收藏。仅有截图也能先保存 |
 | 本人拥有的衣物 | `WardrobeItem` 增加 `wearability`，与 `status` 分列。`PurchaseCandidate.linkedWardrobeItemId` 可空且唯一 | 日常推荐只取本人 `active + wearable`。试搭允许明确选中的待购款，已退货不能重新标为可穿 |
 | 已保存搭配 | `Outfit → OutfitSlot`，`TryOnFeedback` 指向搭配版本并保存涉及位置的快照 | `(outfitId, position)` 唯一。每个位置恰选 `itemId`、`candidateId` 之一，保存来源、锁定、规格、图片 ID 与展示快照 |
-| 尺寸 | `GarmentMeasurement` 归属一件自有衣物或一个商品规格 | 归属互斥。保留测量部位、单位、成衣或人体口径及测量形式 |
+| 尺寸 | `GarmentMeasurement` 在 #108 中由衣物或规格的 `measurements` 承载 | 归属互斥。保留测量部位、单位、成衣或人体口径及测量形式 |
 
 私有表按业务用户隔离，跨表引用用同一所有者约束。旧表名保留，减少对现有导入、统计和运维脚本的影响。[第五课类图](../models/class-diagram.md)中的 `Product` 对应标准款。现有 [SQL 基线](../infra/aidap/baseline-schema.sql) 的同名表记录的是各平台的商品，两者需要显式映射。
 
@@ -111,13 +113,13 @@ sequenceDiagram
 假设买前搭配 `O1` 的外套位置引用候选 `C1`。留用后创建衣物 `W1`，只增加 `C1 → W1` 的关联。读取 `O1` 时，保存时的外套规格来自位置快照，今天能不能穿由 `W1` 决定。即使后来退货，原搭配和当时的反馈仍然可查。
 
 - **保存与编辑。** 整套和位置同事务写入，提交后返回 ID。编辑按 `version` 条件更新，冲突返回 `OUTFIT_VERSION_CONFLICT`。反馈按提交版本核实位置并保存原文和单品快照。
-- **留用。** 在同一事务内锁定本人的待收候选，创建衣物，复用原图和已核实规格，写入唯一关联并改为 `kept`。并发的第二次留用不能生成第二件衣物。
-- **退货。** 待收时只改候选。留用后先锁候选再锁衣物，同时更新两边为已退货，保留关联。明确回滚才提示保存失败。提交结果未知时使用同一幂等键取回结果。
-- **重试。** 契约声明幂等键的操作按账号、操作名和键唯一，事务内保存请求路径参数、请求体摘要与业务结果，至少保留 24 小时。相同键不同内容返回 `IDEMPOTENCY_KEY_REUSED`。重放前重新核对权限，图片按需重签。
+- **留用。** 在同一事务内锁定本人账号行并核对候选待收状态，创建衣物，复用原图和已核实规格，写入唯一关联并改为 `kept`。并发的第二次留用不能生成第二件衣物。
+- **退货。** 待收时只改候选。留用后在本人账号锁内先更新关联衣物的可穿性，再将候选置为已退货，保留关联。明确回滚才提示保存失败。提交结果未知时使用同一幂等键取回结果。
+- **重试。** 契约声明幂等键的操作按账号、操作名和键唯一，事务内保存由路径参数和请求体共同生成的指纹与业务结果，至少保留 24 小时。相同键不同内容返回 `IDEMPOTENCY_KEY_REUSED`。重放前重新核对权限，图片按需重签。
 
 ## 4　和现有客户端怎样衔接
 
-以 [PR #78 的 OpenAPI 0.1.0-draft.2](https://github.com/MXH814/DressWell/blob/98b47fe/docs/api/openapi.yaml) 为设计输入。该 PR 仍在评审。下表分配其 35 个操作，路径和响应继续只在 OpenAPI 中定义。
+以 [#78 已合入的 OpenAPI](api/openapi.yaml) 为设计输入。[内部接口](design/internal-interfaces.md)按模块说明输入、输出和失败分支。下表分配其 35 个操作，路径和响应继续只在 OpenAPI 中定义。
 
 | 归属 | 操作 | 用例与依赖 |
 | --- | --- | --- |
