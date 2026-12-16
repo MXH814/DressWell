@@ -1,10 +1,39 @@
 name: Repository checks
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review, milestoned, demilestoned]
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.event.number || github.ref }}
+  cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      client: ${{ steps.diff.outputs.client }}
+      aidap: ${{ steps.diff.outputs.aidap }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        run: python3 .github/scripts/policy.py scope
+  client:
+    needs: scope
+    if: needs.scope.outputs.client == 'true'
+    uses: ./.github/workflows/client.yml
+  aidap:
+    needs: scope
+    if: needs.scope.outputs.aidap == 'true'
+    uses: ./.github/workflows/check-aidap.yml
   checks:
-    name: repository-checks
+    name: Repository lint and tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +47,19 @@ jobs:
       - name: Run repository unit tests
         run: python -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Check documentation, local links, and Mermaid sources
-        run: python .github/scripts/check_docs.py
+        run: |
+          python .github/scripts/check_docs.py
+          python .github/scripts/trace.py
+      - name: Validate OpenAPI when present
+        if: hashFiles('docs/api/openapi.yaml') != ''
+        run: |
+          python -m pip install openapi-spec-validator==0.7.2
+          python -m openapi_spec_validator docs/api/openapi.yaml
+      - name: Parse Mermaid diagrams
+        run: |
+          npm install --prefix "$RUNNER_TEMP/diagrams" --ignore-scripts --no-audit --no-fund mermaid@11.12.2 jsdom@26.1.0
+          cp .github/scripts/diagrams.mjs "$RUNNER_TEMP/diagrams/"
+          node "$RUNNER_TEMP/diagrams/diagrams.mjs"
       - name: Check AIDAP shell script syntax
         if: ${{ hashFiles('infra/aidap/*.sh') != '' }}
         shell: bash
@@ -35,3 +76,17 @@ jobs:
         run: |
           deno lint supabase/functions
           deno check --all supabase/functions/*/index.ts
+  quality-gate:
+    name: ${{ github.event_name == 'pull_request' && 'repository-checks' || 'push-checks' }}
+    needs: [scope, checks, client, aidap]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require every applicable test and check current Issue metadata
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/policy.py gate

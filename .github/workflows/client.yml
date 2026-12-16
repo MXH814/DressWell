@@ -1,9 +1,5 @@
 name: Client checks
-on:
-  pull_request:
-    paths:
-      - 'client/**'
-      - '.github/workflows/client.yml'
+on: workflow_call
 permissions:
   contents: read
 jobs:

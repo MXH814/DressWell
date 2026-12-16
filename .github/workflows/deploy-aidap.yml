@@ -16,6 +16,11 @@ on:
       - 'package.json'
       - 'package-lock.json'
   workflow_dispatch:
+    inputs:
+      import_first_five:
+        description: 'Import the first real product from each platform into an empty DressWell pool'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -95,3 +100,7 @@ jobs:
 
       - name: Initialize AIDAP Cloud, Migrations, Storage, Functions & Compute
         run: bash infra/aidap/bootstrap-cloud.sh
+
+      - name: Import and verify the first five catalog records
+        if: github.event_name == 'workflow_dispatch' && inputs.import_first_five
+        run: python3 infra/aidap/verify-product-pool.py --import-first-five

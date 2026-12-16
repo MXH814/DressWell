@@ -1,13 +1,6 @@
 name: AIDAP regression checks
 
-on:
-  pull_request:
-    paths:
-      - '.github/workflows/check-aidap.yml'
-      - '.github/workflows/deploy-aidap.yml'
-      - 'infra/aidap/**'
-      - 'supabase/**'
-
+on: workflow_call
 permissions:
   contents: read
 
@@ -21,8 +14,29 @@ jobs:
       - name: Verify bootstrap readiness gates
         run: |
           bash -n infra/aidap/bootstrap-cloud.sh
+          bash -n infra/aidap/cli.sh
+          bash -n infra/aidap/install-volc-clis.sh
           bash -n infra/aidap/readiness.sh
           python3 infra/aidap/tests/test-readiness.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify the deployment CLI accepts an explicit workspace
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          export npm_config_prefix="$scratch/npm" VE_INSTALL_DIR="$scratch/ve"
+          export PATH="$npm_config_prefix/bin:$PATH"
+          bash infra/aidap/install-volc-clis.sh
+          mkdir "$scratch/unlinked"
+          source infra/aidap/cli.sh
+          export SUPABASE_URL=https://example.invalid SUPABASE_ANON_KEY=test-anon SUPABASE_SERVICE_ROLE_KEY=test-role
+          aidap_cli branches list --workspace-id example-workspace \
+            --region cn-beijing --workdir "$scratch/unlinked" -o json --help >"$scratch/help.txt"
+          grep -F -- '--workspace-id' "$scratch/help.txt"
+          test "$SUPABASE_SERVICE_ROLE_KEY" = test-role
 
       - uses: denoland/setup-deno@v2
         with:
@@ -32,7 +46,7 @@ jobs:
         with:
           version: '2.99.0'
 
-      - name: Verify login against disposable Supabase
+      - name: Verify login and product imports against disposable Supabase
         run: |
           deno check supabase/functions/api-proxy/index.ts
           scratch="$(mktemp -d)"
@@ -51,6 +65,7 @@ jobs:
           sed 's/^project_id = .*/project_id = "dresswell-aidap-ci"/' supabase/config.toml \
             >"$scratch/supabase/config.toml"
           cp infra/aidap/baseline-schema.sql "$scratch/supabase/migrations/20261130000000_baseline.sql"
+          cp infra/aidap/product-pool.sql "$scratch/supabase/migrations/20261215000000_product_pool.sql"
           supabase start --workdir "$scratch" \
             -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
             >/dev/null
@@ -58,13 +73,16 @@ jobs:
           source "$scratch/supabase.env"
           export SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY"
           export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export MAINTENANCE_API_TOKEN="$(openssl rand -hex 32)"
 
           deno run --allow-env --allow-net supabase/functions/api-proxy/index.ts \
             >"$scratch/proxy.log" 2>&1 &
           proxy_pid=$!
           if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
             --retry-delay 1 http://127.0.0.1:8000/api/v1/health/ready >/dev/null ||
-            ! python3 infra/aidap/tests/check-user-sync.py; then
+            ! python3 infra/aidap/tests/check-user-sync.py ||
+            ! python3 infra/aidap/tests/check-product-pool.py ||
+            ! SUPABASE_URL=http://127.0.0.1:8000 python3 infra/aidap/verify-product-pool.py; then
             cat "$scratch/proxy.log"
             exit 1
           fi
