@@ -1,0 +1,49 @@
+erDiagram
+    direction TB
+    CatalogProduct ||--o{ ProductVariant : 定义
+    CatalogProduct ||--o{ PriceQuote : 归属
+    ProductVariant |o--o{ PriceQuote : 核实规格
+    ProductVariant |o--o{ PurchaseCandidate : 关联
+    PriceQuote ||--o{ CouponEligibility : 按人核验
+    User ||--o{ CouponEligibility : 持有
+    PriceQuote ||--o| QuoteStatusChange : 作废一次
+    User ||--o{ QuoteStatusChange : 执行
+    CatalogProduct {
+        text id PK
+        text styleCode
+        text brand
+    }
+    ProductVariant {
+        text id PK
+        text productId FK
+        text color
+        text size
+    }
+    PurchaseCandidate {
+        text id PK
+        text variantId FK
+    }
+    PriceQuote {
+        text id PK
+        text productId FK
+        text variantId FK "可空"
+        text platform
+        text status
+        timestamptz validUntil
+    }
+    User {
+        text id PK
+        text role
+    }
+    CouponEligibility {
+        text quoteId PK,FK
+        text userId PK,FK
+        boolean eligible
+        timestamptz validUntil
+    }
+    QuoteStatusChange {
+        text id PK
+        text quoteId FK,UK
+        text userId FK
+        text reason
+    }
