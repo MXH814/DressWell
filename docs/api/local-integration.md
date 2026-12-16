@@ -42,6 +42,14 @@ CLIENT_DIR=/path/to/DressWell/client BROWSER_CHANNEL=chrome npm run api:selftest
 
 只需要后端时可直接运行 `npm run api:selftest -- --serve`。默认 API 地址为 `http://127.0.0.1:55230/api/v1`，启用 Deno 时通过 `http://127.0.0.1:55232/api/v1` 访问。以启动时打印的地址为准。Supabase 使用 55220–55222，预览页使用 55231。以上地址限同一台电脑使用。
 
+联调 `v0.2` 候选尺码对照与跨平台比价页面（如 [#96](https://github.com/MXH814/DressWell/pull/96) 的 `DW-101` 通勤短夹克）时，可在启动本地服务时开启隔离模拟快照夹具：
+
+```bash
+PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
+```
+
+该模式仅在非生产环境生效，会自动为临时测试账号灌入旧通勤夹克成衣尺寸与 `DW-101`（`黑色 M` 跨平台有效报价、`黑色 L` 单平台有效报价、`灰色 M` 缺货无有效报价）。若需将商品池采集记录或人工复核后的跨平台同款清单同步至标准目录，可使用 `npm run api:catalog-sync`（`--project-pool` 投影未核实历史快照、`--bundle` 幂等同步已核实规格报价）。
+
 ## 客户端需要处理的结果
 
 | 操作 | 页面行为 |

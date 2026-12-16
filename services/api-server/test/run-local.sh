@@ -23,6 +23,7 @@ client_pid=
 started=
 network=
 export SUPABASE_TELEMETRY_DISABLED=1 NODE_ENV=test
+serve_evidence_mode="${PRICE_EVIDENCE_MODE:-}"
 unset DATABASE_URL DIRECT_URL SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY \
   SUPABASE_STORAGE_BUCKET_USER_PHOTOS UPSTREAM_API_BASE_URL PRICE_EVIDENCE_MODE
 
@@ -107,6 +108,9 @@ docker exec -i "supabase_db_$project" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d
 npm run api:test
 
 if [[ -n "${CLIENT_DIR:-}" || "$mode" == --serve ]]; then
+  if [[ "$serve_evidence_mode" == "acceptance_fixture" ]]; then
+    export PRICE_EVIDENCE_MODE=acceptance_fixture
+  fi
   node services/api-server/dist/src/main.js &
   server_pid=$!
   function await_dresswell_ready() {
