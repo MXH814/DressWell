@@ -6,7 +6,7 @@
 
 | 时间 | 投屏时打开 |
 | --- | --- |
-| 0:00–0:45 | [SRS v1.0 Release 与变更记录](https://github.com/MXH814/DressWell/releases/tag/v1.0) · [需求追溯矩阵](requirements-traceability.md) · [需求变更入口](https://github.com/MXH814/DressWell/issues/new?template=requirement-change.md) |
+| 0:00–0:45 | [SRS v1.0 Release 与变更记录](https://github.com/MXH814/DressWell/releases/tag/v1.0) · [需求追溯矩阵](requirements-traceability.md) · [需求变更入口](https://github.com/MXH814/DressWell/issues/new?template=requirement-change.yml) |
 | 0:45–2:15 | [核心类图](../models/class-diagram.md) · [用例对应表](../models/class-diagram.md#用例对应) · [类图源码](../models/class-diagram.mmd) |
 | 2:15–3:45 | [候选状态图评审通过版](https://github.com/MXH814/DressWell/blob/b22800b0e7c96ec210213757cc07eacd6c591870/models/state-diagram.md) · [状态图源码](https://github.com/MXH814/DressWell/blob/b22800b0e7c96ec210213757cc07eacd6c591870/models/state-diagram.mmd) · [PR #46 最新状态](https://github.com/MXH814/DressWell/pull/46) |
 | 3:45–5:30 | [顺序图 3 · 留用与退货](../models/sequence-diagrams.md#图-3收货登记留用复用原搭配放弃留用退货排除与试穿反馈) · [顺序图 Mermaid 源码](../models/sequence-diagrams.md?plain=1#L221) |
