@@ -174,6 +174,7 @@ test('stores unique tags, preserves them on unrelated edits and explicitly clear
   await expect(page.getByRole('button', { name: '移除标签 通勤' })).toHaveCount(1);
   await input.fill('下雨');
   const save = page.getByText('保存衣物');
+  await expect(save).toBeInViewport({ ratio: 1 });
   await save.click();
   await expect(page.getByText('通勤 · 下雨')).toBeVisible();
   const edit = page.getByText(item.title, { exact: true });
