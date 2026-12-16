@@ -203,6 +203,13 @@ elif [[ "$USER_TABLE_EXISTS" != "yes" && -f "$BASELINE_SQL" ]]; then
     "${SUPA_FLAGS[@]}" -o json >/dev/null
 fi
 
+if [[ -f "$ROOT_DIR/infra/aidap/product-pool.sql" ]]; then
+  byted-supabase-cli db query -f "$ROOT_DIR/infra/aidap/product-pool.sql" \
+    --workspace-id "$WORKSPACE_ID" \
+    --branch-id "$BRANCH_ID" \
+    "${SUPA_FLAGS[@]}" -o json >/dev/null
+fi
+
 if [[ -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" ]]; then
   aidap_cli db query -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" \
     --workspace-id "$WORKSPACE_ID" \
@@ -338,20 +345,15 @@ for fn in items:
 
   if [[ -z "$FUNC_ID" ]]; then
     echo "  Creating veFaaS Webserver function 'dresswell-api'..."
-    ve vefaas fn create \
-      --name dresswell-api \
-      --type webserver \
-      --runtime native-node20/v1 \
-      --port 8000 \
-      --command "bash ./run.sh" \
-      --memory 2048 \
-      --cpu 1000 \
-      --timeout 60 \
-      --cpu-strategy request \
-      --source "$ZIP_PATH" \
-      --source-type zip \
-      --region "$REGION" \
-      --yes >/dev/null 2>&1 || true
+    CREATE_OUT="$(ve vefaas CreateFunction "${VE_FLAGS[@]}" \
+      --Name dresswell-api \
+      --Runtime native/v1 \
+      --Port 8000 \
+      --Command "bash ./run.sh" \
+      --MemoryMB 2048 \
+      --CpuMilli 1000 \
+      --RequestTimeout 60 \
+      --SourceType zip 2>&1 || true)"
     FUNC_ID="$(ve vefaas ListFunctions "${VE_FLAGS[@]}" | python3 -c '
 import json, sys
 items = json.load(sys.stdin).get("Result", {}).get("Items", []) or []
@@ -359,15 +361,27 @@ for fn in items:
     if fn.get("Name") == "dresswell-api":
         print(fn.get("Id", "")); break
 ' || true)"
-  else
-    echo "  Updating veFaaS Webserver function '$FUNC_ID'..."
-    ve vefaas push --id "$FUNC_ID" --source "$ZIP_PATH" --region "$REGION" --yes >/dev/null 2>&1 || true
+    if [[ -z "$FUNC_ID" ]]; then
+      echo "::warning::veFaaS CreateFunction did not create dresswell-api: $CREATE_OUT"
+    fi
   fi
 
   if [[ -n "$FUNC_ID" ]]; then
-    UPDATE_BODY="$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")"
-    ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$UPDATE_BODY" >/dev/null 2>&1 || true
-    ve vefaas Release "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --RevisionNumber 0 --MinInstance 0 --MaxInstance 10 --Description "GitHub Actions Auto-Release" >/dev/null 2>&1 || true
+    ZIP_BYTES="$(wc -c < "$ZIP_PATH" | tr -d ' ')"
+    UPLOAD_URL="$(ve vefaas GetCodeUploadAddress "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --ContentLength "$ZIP_BYTES" 2>/dev/null | python3 -c '
+import json, sys
+res = json.loads(sys.stdin.read() or "{}").get("Result", {})
+print(res.get("UploadAddress") or res.get("InnerAddress") or "")
+' || true)"
+    if [[ -n "$UPLOAD_URL" ]]; then
+      curl -fsSL -X PUT -H "Content-Length: $ZIP_BYTES" --upload-file "$ZIP_PATH" "$UPLOAD_URL" >/dev/null
+    else
+      ve vefaas push --id "$FUNC_ID" --source "$ZIP_PATH" --region "$REGION" --yes
+    fi
+    UPDATE_BODY="$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "SourceType": "tos", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")"
+    ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$UPDATE_BODY" >/dev/null 2>&1 || \
+      ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")" >/dev/null
+    ve vefaas Release "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --RevisionNumber 0 --MinInstance 0 --MaxInstance 10 --Description "GitHub Actions Auto-Release" >/dev/null
     echo "  Released veFaaS function: $FUNC_ID"
 
     # Provision or reuse Serverless APIG Gateway if account balance permits
@@ -464,11 +478,14 @@ aidap_cli custom-routes upsert \
   "${SUPA_FLAGS[@]}" >/dev/null
 
 # ============================================================================
-# 7. Deploy & Bind Web Frontend (`apps/judge-entry-web`) to AIDAP IGA Pages
+# 7. Deploy & Bind Web Frontend (`client/dist`) to AIDAP IGA Pages
 # ============================================================================
 log "7/8 Deploying & Binding Frontend to AIDAP IGA Pages..."
 
-WEB_DIST="$ROOT_DIR/apps/judge-entry-web/dist"
+WEB_DIST="$ROOT_DIR/client/dist"
+if [[ ! -d "$WEB_DIST" && -d "$ROOT_DIR/apps/judge-entry-web/dist" ]]; then
+  WEB_DIST="$ROOT_DIR/apps/judge-entry-web/dist"
+fi
 if [[ -d "$WEB_DIST" ]]; then
   UPLOAD_JSON="$(aidap_cli pages upload "$WEB_DIST" "${SUPA_FLAGS[@]}" -o json)"
   RESOURCE_ID="$(python3 -c '
@@ -518,7 +535,7 @@ for k in ("PagesProjectID", "ProjectId", "project_id", "id"):
     fi
   fi
 else
-  echo "  apps/judge-entry-web/dist not present; skipping IGA Pages upload."
+  echo "  client/dist not present; skipping IGA Pages upload."
 fi
 
 # ============================================================================
