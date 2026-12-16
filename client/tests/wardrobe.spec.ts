@@ -259,3 +259,39 @@ test('editing only a tag refreshes the active commute and shows the new recommen
   await page.getByText('返回试搭').click();
   await expect(page.getByText('短夹克标有「通勤、下雨」。')).toBeVisible();
 });
+
+for (const clearFirst of [false, true]) {
+  test('editing after 503 can switch from ' + (clearFirst ? 'clear to preserve' : 'preserve to clear'), async ({ page }) => {
+    let stored = { ...item, sceneTags: ['通勤'] };
+    const patches: unknown[] = [];
+    await page.route('**/api/v1/wardrobe/items**', route => {
+      const req = route.request();
+      if (req.method() === 'GET') return success(route, { items: [stored], total: 1 });
+      expect(req.method()).toBe('PATCH');
+      const body = req.postDataJSON();
+      patches.push(body);
+      if (patches.length === 1) return fail(route);
+      stored = { ...stored, ...body };
+      return success(route, stored);
+    });
+    await enter(page);
+    const edit = page.getByText(item.title, { exact: true });
+    await edit.click();
+    await page.getByLabel('类别').selectOption('top');
+    const remove = page.getByRole('button', { name: '移除标签 通勤' });
+    const save = page.getByText('保存衣物');
+    if (clearFirst) await remove.click();
+    await save.click();
+    await expect(page.getByRole('status')).toContainText('暂时不可用');
+    if (clearFirst) await page.getByLabel(/场合标签/).fill('通勤');
+    else await remove.click();
+    await save.click();
+    await expect(edit).toBeVisible();
+    const keep = { category: 'top' };
+    const clear = { category: 'top', sceneTags: [] };
+    expect(patches).toEqual(clearFirst ? [clear, keep] : [keep, clear]);
+    expect(stored.sceneTags).toEqual(clearFirst ? ['通勤'] : []);
+    await edit.click();
+    await expect(remove).toHaveCount(clearFirst ? 1 : 0);
+  });
+}

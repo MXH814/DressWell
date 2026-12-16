@@ -10,7 +10,8 @@ type Props = {
   onBack: (changed: boolean) => void;
 };
 
-function sameTags(left: string[], right: string[]) {
+function sameTags(left: string[] | undefined, right: string[] | undefined) {
+  if (left === undefined || right === undefined) return left === right;
   return left.length === right.length && left.every((tag, i) => tag === right[i]);
 }
 
@@ -105,7 +106,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
     if (existing && !file && sceneTags === undefined && existing.title === title && existing.category === category) return open(null);
     const prior = pending.current;
     if (!prior || prior.photo !== file || prior.title !== title || prior.category !== category ||
-        !sameTags(prior.sceneTags ?? [], sceneTags ?? [])) {
+        !sameTags(prior.sceneTags, sceneTags)) {
       pending.current = { title, category, sceneTags, photo: file, createKey: crypto.randomUUID(),
         uploadKey: prior && prior.photo === file ? prior.uploadKey : crypto.randomUUID(),
         assetId: prior?.photo === file ? prior?.assetId : undefined };
