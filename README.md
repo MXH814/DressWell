@@ -135,3 +135,4 @@ flowchart TD
 - **第一课立项**：用上面的四格漫画说明产品故事、拟交付增量及调研安排。
 - **第二课调研**：[八分钟调研讲解提纲](docs/lesson-2-research-brief.md)。按 3 分钟讲干系人与业务目标、3 分钟讲痛点证据、2 分钟讲典型故事的顺序。
 - **第三课需求**：[SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)和[需求追溯矩阵](docs/requirements-traceability.md)。讲用例图、核心场景和非功能需求。
+- **第六课设计草案**：[服务端概要设计](docs/server-architecture.md)从雨天换鞋讲到 AI 搜款、指定规格比价和收货后复用原搭配（与客户端概要设计 [#92](https://github.com/MXH814/DressWell/issues/92) 对应）。
