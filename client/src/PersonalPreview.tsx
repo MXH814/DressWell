@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { DisplayForm } from './Mannequin';
-import { ApiError, startSession, suggest, type Session, type Slot } from './previewApi';
+import { ApiError, startSession, withSession, suggest, type Session, type Slot } from './previewApi';
+
+import { Wardrobe } from './Wardrobe';
 
 const labels: Record<string, string> = {
   top: '上装', bottom: '下装', outerwear: '外套', dress: '连衣裙', accessory: '配饰', shoes: '鞋履',
@@ -27,34 +29,23 @@ function OutfitForm({ slots }: { slots: Slot[] }) {
 }
 
 export function PersonalPreview({ onClose }: { onClose: () => void }) {
+  const [managing, setManaging] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const shoe = slots.find(s => s.position === 'shoes');
 
-  async function load(login?: { email: string; password: string }) {
+  async function load(login?: { email: string; password: string }, regenerate = false) {
     if (busy) return;
     setBusy(true);
     setMessage('');
     try {
-      let active = login ? await startSession(login) : session;
+      const active = login ? await startSession(login) : session;
       if (!active) return;
       setSession(active);
-      const current = !login && shoe ? slots : undefined;
-      let result;
-      try {
-        result = await suggest(active.accessToken, current);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 401 || error.code !== 'TOKEN_EXPIRED') throw error;
-        try {
-          active = await startSession({ refreshToken: active.refreshToken });
-        } catch {
-          throw new ApiError(401, 'UNAUTHENTICATED', '会话已结束，请重新登录。');
-        }
-        setSession(active);
-        result = await suggest(active.accessToken, current);
-      }
+      const current = !login && !regenerate && shoe ? slots : undefined;
+      const result = await withSession(active, setSession, token => suggest(token, current));
       setSlots(result.slots);
       const missing = result.missing.find(m => m.position === 'shoes');
       const next = result.slots.find(s => s.position === 'shoes');
@@ -78,11 +69,29 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     void load({ email: String(form.get('email')).trim(), password: String(form.get('password')) });
   }
 
+  if (session && managing) {
+    return <Wardrobe session={session} onRefresh={setSession} onExpired={() => {
+      setSession(null);
+      setSlots([]);
+      setManaging(false);
+      setMessage('会话已结束，请重新登录。');
+    }} onBack={changed => {
+      setManaging(false);
+      if (changed) {
+        setSlots([]);
+        void load(undefined, true);
+      }
+    }} />;
+  }
+
   return <main className="studio">
     <header><span className="brand">Dresswell<span>.</span></span>
       <button className="text-button" onClick={onClose}>返回示例</button></header>
     <section className={session ? "personal connected" : "personal"}>
-      <h1>我的衣橱试搭</h1>
+      <div className="closet-title">
+        <h1>我的衣橱试搭</h1>
+        {session && <button className="text-button" disabled={busy} onClick={() => setManaging(true)}>管理衣物</button>}
+      </div>
       {!session ? <form onSubmit={signIn}>
         <label>邮箱<input autoComplete="username" type="email" name="email" required /></label>
         <label>密码<input autoComplete="current-password" type="password" name="password" required /></label>

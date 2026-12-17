@@ -55,7 +55,7 @@ flowchart LR
 
 ## 功能需求和验收标准
 
-本期共 21 个用例，其中 18 个功能用例、3 个非功能需求用例，分别覆盖性能、安全和可用性（故障恢复）。符合《软件工程课程设计要求（版本2）》第 2 页 §2.1 的数量下限；第三类需求按 [PR #34 的第二课评审意见](https://github.com/MXH814/DressWell/pull/34#pullrequestreview-6076008560)补充。用户故事、需求、用例和 GitHub 跟踪信息见[需求追溯矩阵 v0](requirements-traceability.md)。
+本期共 21 个用例，其中 18 个功能用例、3 个非功能需求用例，分别覆盖性能、安全和可用性（故障恢复）。符合《软件工程课程设计要求（版本2）》第 2 页 §2.1 的数量下限；第三类需求按 [PR #34 的第二课评审意见](https://github.com/MXH814/DressWell/pull/34#pullrequestreview-6076008560)补充。用户故事、需求、用例和 GitHub 跟踪信息见[需求追溯矩阵 v1](requirements-traceability.md)。
 
 | 需求 ID | 用例 | 用户故事 | Given | When | Then | 证据 |
 | --- | --- | --- | --- | --- | --- | --- |

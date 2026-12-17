@@ -2,7 +2,7 @@
 
 - **文档状态**：第 4 课（第 12 周）分析模型互查修订稿，已对照 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)、[核心分析类图](class-diagram.md) 及 [第四课核对记录](../docs/week4-requirements-review.md) 补齐异常、超时与失败分支。
 - **关联任务**：[#41](https://github.com/MXH814/DressWell/issues/41)
-- **依据文档**：[软件需求规格说明书](../docs/requirements-srs.md) · [需求追溯矩阵 v0](../docs/requirements-traceability.md) · [核心分析类图](class-diagram.md) · [课程检查点](../docs/course.md)
+- **依据文档**：[软件需求规格说明书](../docs/requirements-srs.md) · [需求追溯矩阵 v1](../docs/requirements-traceability.md) · [核心分析类图](class-diagram.md) · [课程检查点](../docs/course.md)
 - **协作分工**：臧真宇（`@yuyu-yu-yu`）起草交互顺序图并按客户端交互原型与组内评审修订；唐正浩（`@xieluyao60-coder`）已完成架构与分析类对齐（`6faf475`）；胡知鱼（`@Chloeee-fish`）核对用例对应与基线边界；方鹭洋（`@fangluyang7-debug`）复核异常路径、超时判据与状态转换。
 
 ---

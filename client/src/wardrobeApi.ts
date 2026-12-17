@@ -1,0 +1,85 @@
+import { ApiError, request } from './previewApi';
+
+export const categories = {
+  top: '上装', bottom: '下装', outerwear: '外套', dress: '连衣裙',
+  shoes: '鞋履', accessory: '配饰', other: '其他',
+};
+export type Category = keyof typeof categories;
+export type Item = {
+  itemId: string;
+  title: string;
+  category: Category;
+  wearability: 'wearable' | 'unavailable' | 'returned';
+  image: { signedUrl: string | null } | null;
+};
+type Page = { items: Item[]; total: number };
+export type Draft = {
+  title: string;
+  category: Category;
+  photo?: File;
+  uploadKey: string;
+  createKey: string;
+  assetId?: string;
+};
+
+function validItem(item: Item) {
+  return typeof item?.itemId === 'string' && item.itemId.length > 0 &&
+    typeof item.title === 'string' && Object.hasOwn(categories, item.category) &&
+    ['wearable', 'unavailable', 'returned'].includes(item.wearability);
+}
+
+export async function listItems(token: string, offset: number): Promise<Page> {
+  const page = await request('wardrobe/items?limit=20&offset=' + offset, undefined, token, 'GET');
+  if (!Array.isArray(page.items) || !page.items.every(validItem) || !Number.isInteger(page.total) ||
+      page.total < 0 || (page.items.length === 0 && offset < page.total)) {
+    throw new Error('未能读取衣物列表，请重试。');
+  }
+  return page;
+}
+
+async function uploadPhoto(token: string, file: File, key: string): Promise<string> {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) || !file.size || file.size > 15 * 1024 * 1024) {
+    throw new Error('请选择 15 MB 以内的 JPEG、PNG、WebP 或 HEIC/HEIF 照片。');
+  }
+  let ticket;
+  try {
+    ticket = await request('assets/images/upload-url', {
+      contentType: file.type, sizeBytes: file.size, sourceType: 'wardrobe_photo',
+    }, token, 'POST', key);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'UPLOAD_ALREADY_COMPLETED' && error.details?.assetId) {
+      return error.details.assetId;
+    }
+    throw error;
+  }
+  const { assetId, uploadTarget } = ticket;
+  if (!assetId || uploadTarget?.method !== 'PUT' || !uploadTarget.uploadUrl) throw new Error('未取得上传地址。');
+  const upload = await fetch(uploadTarget.uploadUrl, {
+    method: 'PUT', headers: uploadTarget.headers, body: file, credentials: 'omit',
+    redirect: 'error', signal: AbortSignal.timeout(30000),
+  });
+  if (!upload.ok) throw new Error('照片上传失败，请重试。');
+  const saved = await request('assets/images/' + encodeURIComponent(assetId) + '/complete', undefined, token);
+  if (saved.assetId !== assetId || saved.uploadStatus !== 'uploaded') throw new Error('照片确认失败，请重试。');
+  return assetId;
+}
+
+export async function saveItem(token: string, draft: Draft, existing?: Item): Promise<Item> {
+  if (draft.photo && !draft.assetId) draft.assetId = await uploadPhoto(token, draft.photo, draft.uploadKey);
+  const title = draft.title.trim();
+  const body = {
+    ...(!existing || existing.category !== draft.category ? { category: draft.category } : {}),
+    ...(title && title !== existing?.title && { title }),
+    ...(draft.assetId && { primaryAssetId: draft.assetId }),
+  };
+  if (existing) return updateItem(token, existing.itemId, body);
+  const saved = await request('wardrobe/items', body, token, 'POST', draft.createKey);
+  if (!validItem(saved)) throw new Error('登记结果不完整，请重试。');
+  return saved;
+}
+
+export async function updateItem(token: string, id: string, changes: object): Promise<Item> {
+  const saved = await request('wardrobe/items/' + encodeURIComponent(id), changes, token, 'PATCH');
+  if (!validItem(saved) || saved.itemId !== id) throw new Error('更新结果不一致，请刷新后重试。');
+  return saved;
+}
