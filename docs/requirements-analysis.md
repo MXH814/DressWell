@@ -1,6 +1,6 @@
 # 穿好需求分析规约 v1
 
-**第五课定稿 · 2026 年 12 月 17 日**　需求基线沿用 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)。本规约整合分析类、状态和交互，逐条验收条件见[追溯矩阵 v1](requirements-traceability.md)。第五课教师评审结论与签字待组长核实补录。
+**第五课定稿 · 2026 年 12 月 17 日**　需求基线沿用 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)。本规约整合分析类、状态和交互，逐条验收条件见[追溯矩阵 v1](requirements-traceability.md)。第五课需求分析规约经教师口头评审通过。
 
 ## 分析范围
 
@@ -62,5 +62,5 @@
 | --- | --- | --- |
 | 第三课需求基线 | 组长记录教师口头通过，发布 SRS v1.0。 | [发布记录 #47](https://github.com/MXH814/DressWell/issues/47) |
 | 第五课组内模型评审 | 方鹭洋初审留用、退货和可穿筛选。切换基底后，马祥珲复审 21 个用例、分析类和 20 处图源定位，矩阵于 12 月 11 日合入。 | [初审](https://github.com/MXH814/DressWell/pull/73#pullrequestreview-6258384767) · [复审](https://github.com/MXH814/DressWell/pull/73#pullrequestreview-6293584849) · [失败场景走查](https://github.com/MXH814/DressWell/issues/76) |
-| 第五课教师评审 | 待组长核实评审日期、教师结论、签字凭据及需修改的条目后补录。 | [课程检查点](course.md#八次课的证据) |
+| 第五课教师评审 | 第五课需求分析规约经教师口头评审通过。 | [组长确认](https://github.com/MXH814/DressWell/pull/129#pullrequestreview-6385326101) · [课程检查点](course.md#八次课的证据) |
 | 第六课设计衔接 | 组长复核 55 处接口引用。服务端逐项说明 UC-11、UC-22，客户端负责人批准同一版稿件。 | [两端记录](design-traceability.md#人工评审记录) · [已合入的 PR #118](https://github.com/MXH814/DressWell/pull/118) |
