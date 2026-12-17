@@ -1,2 +1,12 @@
 # Full datasets are stored locally and must not be committed.
 /data/local/
+
+/node_modules/
+/services/api-server/node_modules/
+/services/api-server/dist/
+/services/api-server/src/http/openapi.d.ts
+/services/api-server/.env
+/.env
+
+/.github/scripts/__pycache__/
+/.ruff_cache/

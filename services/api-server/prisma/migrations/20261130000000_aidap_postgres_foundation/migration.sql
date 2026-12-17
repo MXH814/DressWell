@@ -1,0 +1,1 @@
+../../../../../infra/aidap/baseline-schema.sql

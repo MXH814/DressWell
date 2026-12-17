@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initialOutfit, initialShoes, swapShoes } from './outfit';
 import type { ShoeStatus } from './outfit';
+import { PriceComparison } from './PriceComparison';
 import { Mannequin } from './Mannequin';
 import loafers from './assets/loafers.webp';
 import sneakers from './assets/sneakers.webp';
@@ -9,6 +10,7 @@ import './studio.css';
 import { PersonalPreview } from './PersonalPreview';
 
 function Studio() {
+  const [pricing, setPricing] = useState(false);
   const [personal, setPersonal] = useState(false);
   const [outfit, setOutfit] = useState(initialOutfit);
   const [shoes, setShoes] = useState(initialShoes);
@@ -32,11 +34,13 @@ function Studio() {
     setMessage('');
   }
 
+  if (pricing) return <PriceComparison onBack={() => setPricing(false)} />;
   if (personal) return <PersonalPreview onClose={() => setPersonal(false)} />;
 
   return (
     <main className="studio">
       <header><span className="brand" lang="en">Dresswell<span>.</span></span>
+        <button className="text-button" onClick={() => setPricing(true)}>同款比价</button>
         <button className="text-button" onClick={() => closet.current?.showModal()}>我的鞋柜</button>
       </header>
       <section className="fitting" aria-labelledby="heading">

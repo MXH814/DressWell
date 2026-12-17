@@ -25,7 +25,7 @@ def bash(command, *args, data=None):
 
 
 @contextlib.contextmanager
-def readiness_server(api_status):
+def readiness_server(api_status, examples_status=404, examples=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == "/functions/v1/aidap-health":
@@ -36,6 +36,11 @@ def readiness_server(api_status):
                     self.connection.shutdown(socket.SHUT_RDWR)
                     return
                 self.send_response(api_status)
+            elif self.path == "/api/v1/public/examples":
+                self.send_response(examples_status)
+                self.end_headers()
+                self.wfile.write(json.dumps(examples).encode())
+                return
             else:
                 self.send_response(404)
             self.end_headers()
@@ -73,6 +78,47 @@ class ReadinessChecks(unittest.TestCase):
                 )
                 self.assertEqual(result.stdout.strip(), expected)
                 self.assertEqual(result.returncode, 0 if can_continue else 1)
+
+    def test_full_release_needs_a_separate_upstream_root(self):
+        for root in ("", "https://edge.test", "https://edge.test:443", "https://api.test/api/v1/",
+                     "https://api.test:bad", "https://api.test?debug=true", "not a url"):
+            with self.subTest(root=root):
+                result = bash('UPSTREAM_API_BASE_URL="$1" aidap_validate_upstream https://edge.test', root)
+                self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(bash('UPSTREAM_API_BASE_URL=https://api.test aidap_validate_upstream https://edge.test').returncode, 0)
+
+    def test_creation_failure_stops_even_when_both_health_routes_are_green(self):
+        cli = READINESS.with_name("cli.sh")
+        with readiness_server(200) as url:
+            self.assertEqual(bash('aidap_verify_endpoints "$1" infra', url).returncode, 0)
+            result = bash("""
+                set -eo pipefail
+                source "$1"
+                ve() {
+                  case "$2" in
+                    ListFunctions) echo '{"Result":{"Items":[]}}' ;;
+                    CreateFunction) echo 'create failed' >&2; return 1 ;;
+                    *) return 2 ;;
+                  esac
+                }
+                FUNC_ID="$(aidap_ensure_api_function)"
+                aidap_verify_endpoints "$2" infra
+            """, str(cli), url)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("create failed", result.stderr)
+            self.assertIn("without a veFaaS function ID", result.stderr)
+
+    def test_full_release_checks_the_business_response(self):
+        example = {"exampleId": "everyday-denim", "slots": [{"position": "top"}]}
+        valid = {"success": True, "data": {"items": [example]}}
+        for status, body, expected in [
+            (503, {"success": False}, 1), (200, {"status": "ready"}, 1),
+            (200, {"success": True, "data": {"items": []}}, 1),
+            (200, valid, 0),
+        ]:
+            with self.subTest(status=status, body=body), readiness_server(200, status, body) as url:
+                result = bash('aidap_verify_endpoints "$1" full', url)
+                self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_edge_success_does_not_hide_api_failure(self):
         for api_status, expected_code in ((200, "200"), (404, "404"), (503, "503"), (None, "000")):

@@ -1,0 +1,38 @@
+name: 需求变更
+description: 创建需求变更并填写验收信息
+title: '需求变更｜'
+labels: ['change-request']
+body:
+  - type: markdown
+    attributes:
+      value: 请在右侧设置 Assignees 和 Milestone，提交前隐去个人信息与密钥。由需求负责人记录评审决定，获准后通过 PR 同步规约、故事卡和追溯矩阵。
+  - type: textarea
+    id: field-1
+    attributes:
+      label: 变更原因与依据
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: 受影响的需求 ID、用例与增量
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: 原需求
+    validations:
+      required: true
+  - type: textarea
+    id: field-4
+    attributes:
+      label: 新需求与验收条件
+    validations:
+      required: true
+  - type: textarea
+    id: field-5
+    attributes:
+      label: 对模型、测试和计划的影响
+    validations:
+      required: true
