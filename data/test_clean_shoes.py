@@ -18,6 +18,28 @@ def run_rows(*items):
 
 
 class ShoeTest(unittest.TestCase):
+    def test_laces_sold_separately(self):
+        for title in ("篮球鞋带免系 一对装", "运动鞋带扁平替换鞋带", "免系鞋带一对装", "板鞋带两双装"):
+            with self.subTest(title=title):
+                item = run_rows(row(title))[0]
+                self.assertEqual(item["decision"], "exclude")
+                self.assertIsNone(item["typeCandidate"])
+
+    def test_shoe_with_laces_or_laceless_design(self):
+        for title in ("免系带篮球鞋", "免系鞋带篮球鞋", "免鞋带运动鞋", "无鞋带跑鞋",
+                      "跑鞋带原装鞋盒和备用鞋带", "板鞋带吊牌", "跑鞋送替换鞋带一对装",
+                      "儿童足球鞋魔术贴免系鞋带", "运动鞋带备用鞋带一对装",
+                      "双鞋带 双鞋带设计 运动鞋", "弹力鞋带运动鞋 26码"):
+            with self.subTest(title=title):
+                self.assertEqual(run_rows(row(title))[0]["decision"], "shoes")
+
+    def test_ambiguous_lace_offer(self):
+        for title in ("篮球鞋带", "运动鞋带扁平", "篮球鞋带免系", "免系鞋带"):
+            with self.subTest(title=title):
+                item = run_rows(row(title))[0]
+                self.assertEqual(item["decision"], "review")
+                self.assertIsNone(item["typeCandidate"])
+
     def test_box_mentioned_vs_box_sold(self):
         shoe, box = run_rows(row("跑鞋带原装鞋盒和备用鞋带"), row("单卖鞋盒 运动鞋", "suning"))
         self.assertEqual(shoe["decision"], "shoes")

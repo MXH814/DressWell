@@ -87,6 +87,29 @@ def source(row):
     return key if all(isinstance(v, str) and v.strip() and v == v.strip() for v in key) else None
 
 
+def classify_laces(head, start, shoe):
+    """Disambiguate the first 鞋带 when there is no earlier independent shoe."""
+    tail = head[start + 2:]
+    # 跑鞋带原盒 means a shoe with its box, even if spare laces are listed.
+    overlap = shoe and shoe.end() == start + 1
+    if overlap and re.match(r"(?:原装)?(?:原盒|鞋盒|吊牌|备用鞋带|赠品)|标有盒", tail):
+        return "shoes", shoe[0]
+    if re.match(r".{0,8}(?:[一二两三四五十0-9]+[副双对条]装|替换鞋带)", tail):
+        return "exclude", "accessory_only"
+    if shoe and re.search(r"(?:免系|不用系|无需系|免|无)$", head[:start]):
+        return "shoes", shoe[0]
+    if re.search(r"适配|适用于|替换鞋带", head):
+        return "exclude", "accessory_only"
+    if overlap:
+        # 双鞋带 can describe the design of a separate shoe named later.
+        for other in FOOTWEAR.finditer(tail):
+            if not tail.startswith("带", other.end()):
+                return "shoes", other[0]
+    if shoe and re.search(r"鞋底|鞋面|鞋舌|穿过|穿着|吊牌|原盒|鞋盒|\d{2}码|亮灯|发光|带有", head):
+        return "shoes", shoe[0]
+    return "review", "accessory_or_shoe"
+
+
 def classify(title):
     """Return disposition and the evidence used to make that decision."""
     head = title[:60]
@@ -102,10 +125,16 @@ def classify(title):
         return "exclude", "non_footwear"
     part = ACCESSORY.search(head[:26])
     shoe = FOOTWEAR.search(head)
+    # In 运动鞋带, 鞋 ends the shoe name and also starts 鞋带. Word order
+    # alone cannot distinguish an accessory from a shoe sold with extras.
+    if part and part[0] == "鞋带" and (not shoe or shoe.end() > part.start()):
+        return classify_laces(head, part.start(), shoe)
+    if not part and shoe and head.startswith("鞋带", shoe.end() - 1):
+        return classify_laces(head, shoe.end() - 1, shoe)
     if part and (not shoe or part.start() <= shoe.start()):
         before = head[:part.start()]
         if not re.search(r"(?:无|有|附|带|送|没|不含|清理|清空|清)$", before):
-            if re.search(r"鞋盒两个|鞋盒空盒|空鞋盒|鞋带免系", head):
+            if re.search(r"鞋盒两个|鞋盒空盒|空鞋盒", head):
                 return "exclude", "accessory_only"
             if part[0] in ("鞋垫", "鞋带") and re.search(
                 r"适配|适用|替换|鞋垫.{0,10}鞋垫|原装鞋垫|防臭鞋垫|鞋垫.{0,10}吸汗", head
