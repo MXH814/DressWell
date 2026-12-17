@@ -20,7 +20,7 @@
 | 3 | 第三课教师口头确认 SRS 评审通过，需求基线已通过 [Release v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0) 发布。保留用例图与[需求追溯矩阵](requirements-traceability.md)，调整需求走[需求变更 Issue](https://github.com/MXH814/DressWell/issues/new?template=requirement-change.yml)和关联 PR。 |
 | 4 | 分析模型草稿与可编辑图源进入 models/，每张图独立 PR。 |
 | 5 | 需求分析规约评审签字，至少 15 个分析类，需求、用例、模型可追溯。 |
-| 6 | 概要设计规约、API 契约与架构决策记录。 |
+| 6 | [需求与概要设计追溯](design-traceability.md) · [客户端设计](client-design.md) · [API 契约草案 #78](https://github.com/MXH814/DressWell/pull/78) · [服务端设计与架构决策草案 #106](https://github.com/MXH814/DressWell/pull/106)。 |
 | 7 | 详细设计规约评审签字、部署图、至少两轮迭代计划与测试计划。 |
 | 8 | 迭代计划确认、测试用例库初版、Actions 通过、首个可运行版本打 Tag。 |
 
