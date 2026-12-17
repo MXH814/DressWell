@@ -21,130 +21,202 @@
 
 ## 02 分层
 
-### 手机选规格，服务端算到手价
+### 系统目标架构　一次查价经过哪些模块？
 
 ```mermaid
 flowchart LR
-    UI["手机界面"] -->|HTTPS| GW["AIDAP 网关"]
-    GW --> API["NestJS 接口层"]
-    subgraph B["业务模块"]
-      C["商品目录"]
-      Q["报价计算"]
-      W["衣橱与搭配"]
+    U["手机 / Web"] --> G["AIDAP 网关"]
+    G --> V["身份、权限与参数校验"]
+    subgraph A["NestJS 业务 API"]
+        V --> P["目录与报价"]
+        V --> W["衣橱、候选与搭配"]
+        V -.-> C["顾问与搜款"]
+        P --> R["Prisma 数据访问"]
+        W --> R
+        C -.-> P
     end
-    API --> C
-    API --> Q
-    API --> W
-    C --> DB["Prisma 与 PostgreSQL"]
-    Q --> DB
-    W --> DB
-    JOB["批量导入与索引 · 规划"] -.-> DB
+    V --> H["Supabase Auth"]
+    R --> D[("PostgreSQL")]
+    W --> S["私有图片存储"]
+    C -.-> M["模型与检索索引"]
+    T["批处理 · 商品导入与索引更新"] -.-> D
+    T -.-> M
+    classDef focus fill:#d4f4e5,stroke:#087562,stroke-width:2px
+    class U,G,V,P,R,D focus
+    linkStyle 0,1,2,5,9 stroke:#087562,stroke-width:3px
 ```
 
-**界面与入口**　手机收集颜色、尺码和用券选择，显示报价来源。网关按路径转发，接口层核验身份和参数。
+**查价路径**　界面选规格，网关转发，接口层验证账号和参数。目录确认规格，报价模块核算到手价，数据层从同一快照读报价与券资格。
 
-**业务层**　目录列出可选规格。报价模块核对库存、时效、优惠和运费，算价并排序。衣橱与搭配模块管理用户已有的衣物和组合。
+**外部依赖**　认证服务核验身份。图片通过签名地址存取。虚线代表规划中的顾问、检索与批处理路径，查已采集报价无需等待模型推理。
 
-**数据层**　一次查询按同一数据库快照读取报价和本人的券资格。批量处理独立安排，点击查价时直接读取已采集数据。
-
-[系统架构图](server-architecture.md) · [目标部署图](design/server-decisions.md?plain=1#L5-L28) · [报价读取实现](../services/api-server/src/pricing/prices.controller.ts#L25-L40)
+[完整模块协作图](server-architecture.md) · [部署边界与外部依赖](design/server-decisions.md?plain=1#L5-L28) · [报价读取事务](../services/api-server/src/pricing/prices.controller.ts#L25-L40)
 
 ## 03 选型
 
-### ADR 01　五个人，一个仓库，怎么部署？
+### ADR 01　五个人维护一个仓库，怎么部署？
 
-| 决策 | 选择与理由 |
+| 决策 | 依据与代价 |
 | --- | --- |
-| **选了什么** | 在线业务采用分层的模块化单体。NestJS 业务 API 整体发布，耗时的图像处理和索引更新计划独立执行。 |
-| **为什么** | 同一条比价请求要核对规格、店铺报价和个人券资格。进程内调用方便联调，一次数据库事务能读到一致的数据。 |
-| **放弃了什么** | 暂不拆成微服务，放弃按业务独立发布和扩容。也不把所有工作放进一个网关函数，避免批量任务和在线请求共用超时、重试策略。 |
+| **选了什么** | 分层的模块化单体。在线业务 API 整体发布，耗时的批量处理计划独立运行。 |
+| **为什么** | 规格、报价和个人券资格需要一起核对。进程内调用便于联调，一次数据库事务能读到一致的数据。 |
+| **放弃了什么** | 暂不拆微服务，接受业务模块一起发布、不能各自扩容的代价。也不让单个网关函数兼做批处理，避免与在线请求共用超时和重试策略。 |
 
-**什么时候拆**　如果检索持续拖慢查价和换鞋，优先把检索独立部署，保留调用接口。
+**高内聚、低耦合**　优惠核验、算价和排序集中在报价模块。调用方只依赖约定的输入输出。如果检索持续拖慢查价，可沿接口拆出检索服务。
 
-**AI 辅助开发**　修改算价规则时，只提供报价接口、计算函数和脱敏样例。无需提供登录凭证、用户照片或数据库连接信息。
+**信息隐藏与 AI**　模块边界也限定上下文。改券规则只需接口、计算函数和脱敏样例，提示词无需包含数据库连接、凭证或用户照片。
 
-[ADR 01 原文](design/server-decisions.md) · [模块职责与协作](design/styling-search-pricing.md) · [架构评审 #106](https://github.com/MXH814/DressWell/pull/106)
+[ADR 01 原文](design/server-decisions.md) · [内部接口定义](design/internal-interfaces.md) · [架构评审 #106](https://github.com/MXH814/DressWell/pull/106)
 
 ## 04 核心表
 
-### 一款夹克、两种颜色、三条报价
+### 从已保存的试搭找到可比价的规格
 
 ```mermaid
 erDiagram
     direction LR
-    CatalogProduct ||--o{ ProductVariant : 定义规格
-    ProductVariant |o--o{ PriceQuote : 核实规格
-    CatalogProduct ||--o{ PriceQuote : 归属款式
+    User ||--o{ Outfit : 保存
+    User ||--o{ WardrobeItem : 拥有
+    User ||--o{ PurchaseCandidate : 收藏
+    Outfit ||--o{ OutfitSlot : 包含
+    Outfit ||--o{ TryOnFeedback : 反馈
+    WardrobeItem |o--o{ OutfitSlot : 自有
+    PurchaseCandidate |o--o{ OutfitSlot : 待购
+    PurchaseCandidate |o--o| WardrobeItem : 留用
+    PurchaseCandidate }o--o| ProductVariant : 核实规格
+    CatalogProduct ||--o{ ProductVariant : 定义
+    CatalogProduct ||--o{ PriceQuote : 归属
+    ProductVariant |o--o{ PriceQuote : 报价
+    PriceQuote ||--o{ CouponEligibility : 核券
+    User ||--o{ CouponEligibility : 资格
+    PriceQuote ||--o| QuoteStatusChange : 作废
+    User ||--o{ QuoteStatusChange : 操作
 ```
 
-| 核心表 | 主键与外键 | 本例中存什么 |
-| --- | --- | --- |
-| 款式 `CatalogProduct` | 主键 `id` | 1 款夹克，记录品牌、款号和名称 |
-| 规格 `ProductVariant` | 主键 `id`，外键 `productId` 指向款式 | 黑 M 和灰 M 各一行。同款、同色、同码不能重复 |
-| 报价 `PriceQuote` | 主键 `id`，外键 `productId` 指向款式，`variantId` 可空 | 黑 M 两条，灰 M 一条。各自记录平台、价格、库存和有效期 |
+**搭配与比价的连接点**　搭配位置可以指向待购候选。候选核实到具体规格后，才能比较这一规格的报价。
 
-**一对多**　一款可有多种规格，每种规格可有多家报价。每条报价只属于一款，最多关联一种规格。款式和规格组成复合外键，防止串款。
+[衣橱与搭配 ER 图](design/database-design.md) · [商品与报价 ER 图](design/database-design.md#2从商品池到可比较报价) · [衣橱图源](../models/wardrobe-er.mmd?plain=1) · [报价图源](../models/pricing-er.mmd?plain=1)
 
-[完整 ER 图](design/database-design.md#2从商品池到可比较报价) · [款式与规格表](../services/api-server/prisma/schema.prisma#L567-L591) · [报价表与约束](../services/api-server/prisma/schema.prisma#L663-L684) · [图源](../models/pricing-er.mmd?plain=1)
+### 一款夹克、两种规格、三条报价
+
+```mermaid
+erDiagram
+    direction LR
+    CatalogProduct ||--o{ ProductVariant : 定义
+    ProductVariant |o--o{ PriceQuote : 规格
+    CatalogProduct ||--o{ PriceQuote : 款式
+    CatalogProduct {
+        text id PK
+        text brand
+        text styleCode
+        text title
+    }
+    ProductVariant {
+        text id PK
+        text productId FK
+        text color
+        text size
+    }
+    PriceQuote {
+        text id PK
+        text productId FK
+        text variantId FK "可空"
+        text platform
+        bigint listPriceMinor
+        bigint shippingMinor
+        bigint couponMinor
+    }
+```
+
+**主外键**　各表的 `id` 是主键。款式到规格、规格到报价均为一对多。每条报价必属一款，最多关联一种规格。仅列关键字段。
+
+**约束**　规格表的 `(productId, color, size)` 唯一。报价表用 `(productId, variantId)` 引用规格表的 `(productId, id)`，防止串款。
+
+[款式与规格表](../services/api-server/prisma/schema.prisma#L567-L591) · [报价表](../services/api-server/prisma/schema.prisma#L663-L684) · [唯一索引](../services/api-server/prisma/migrations/20261212000000_client_api/migration.sql#L153-L156) · [外键约束](../services/api-server/prisma/migrations/20261212000000_client_api/migration.sql#L222-L225)
 
 ## 05 范式
 
 ### 十家店卖同一款，改款名要更新几张表？
 
-**只改款式表中的一行。** 规格和报价都通过编号找到它。各家店的原始标题留在采集记录里。
+**只改款式表中的一行。** 规格和报价按编号引用，保留各店采集时的原始标题。
 
-| 检查 | 在这笔比价里怎么做 |
-| --- | --- |
-| 第一范式 · 一格一个值 | 报价逐条存。标价、优惠和运费分列，金额按整数分计算。 |
-| 第二范式 · 依赖整个键 | 券资格取决于「报价编号＋用户编号」。标价只跟报价有关，留在报价表。 |
-| 第三范式 · 避免传递依赖 | 规格编号指向款式，款式决定品牌和款名。后两项只随款式维护。 |
+| 检查 | 数据与函数依赖 | 设计选择 |
+| --- | --- | --- |
+| 1NF · 原子性 | 一条报价一行，金额用整数分 | 标价、运费、优惠分列，各店报价可单独作废。 |
+| 2NF · 消除部分依赖 | (报价编号, 用户编号) → 券资格 | 券资格依赖整个组合键，标价只依赖报价编号，留在报价表。 |
+| 3NF · 消除传递依赖 | 规格编号 → 款式编号 → 品牌、款名 | 规格表只保存款式编号，品牌和标准款名在款式表维护。 |
 
-**有意保留的重复**　规格已核实时，报价里的款式编号可以推出来。保留它，才能先归档只认出款式的报价。未核实规格的报价不能参与指定规格排序。若严格拆分，可将待核实报价单独存表。
+**保留的例外**　规格已核实时，报价中的款式编号可由规格推出。保留它是为了先归档只知道款式的报价。缺规格的报价不参与排序，严格拆分时可另存待核实表。
 
-[范式分析与其他例外](design/database-design.md?plain=1#L142-L157) · [券资格联合主键](../services/api-server/prisma/schema.prisma#L686-L696) · [数据库评审 #123](https://github.com/MXH814/DressWell/pull/123)
+[范式分析与其他例外](design/database-design.md?plain=1#L142-L157) · [券资格联合主键](../services/api-server/prisma/schema.prisma#L687-L696) · [数据库评审 #123](https://github.com/MXH814/DressWell/pull/123)
 
 ## 06 选规格
 
-### 接口一　这款夹克有哪些颜色和尺码？
+### 接口一　读取商品详情，选定黑色 M 码
 
-`GET /api/v1/catalog/products/{productId}`　·　`getProduct`
+`GET /api/v1/catalog/products/product_jacket`　·　`getProduct`
 
-| 契约 | 一次具体请求 |
+| 请求与响应 | OpenAPI 3.1 约定 |
 | --- | --- |
-| 输入 | 请求头带 `Authorization: Bearer …`，路径参数 `productId` 填 `product_jacket`。无需请求体。 |
-| 输出 | `200` 返回商品编号、品牌、款号、名称、类别及 `variants` 规格列表。每个选项都有规格编号、颜色和尺码。 |
-| 异常 | 登录凭证过期返回 `401 TOKEN_EXPIRED`，刷新会话后重试一次。款式不存在返回 `404 RESOURCE_NOT_FOUND`。 |
+| 输入 | 路径参数 `productId`，请求头 `Authorization: Bearer …`，无请求体。 |
+| 200 | 返回款式信息及 `variants`。选中一项，将它的 `variantId` 交给比价接口。 |
+| 401 | `TOKEN_EXPIRED`，刷新会话后重试一次。 |
+| 404 | `RESOURCE_NOT_FOUND`，款式不存在，提示重新选款。 |
 
-**从返回的规格列表中选中一项**
+**200 响应示例**
 
 ```json
-{"variantId": "variant_black_m", "color": "黑色", "size": "M"}
+{
+  "success": true, "requestId": "req_example",
+  "data": {
+    "productId": "product_jacket",
+    "brand": "示例品牌",
+    "styleCode": "DW-JACKET-012",
+    "title": "黑色夹克", "category": "outerwear",
+    "variants": [{
+      "variantId": "variant_black_m",
+      "color": "黑色", "size": "M"
+    }]
+  },
+  "error": null
+}
 ```
-
-下一条请求使用 **variant_black_m**。即使另一款夹克也有黑色 M 码，两者的规格编号仍不同。
 
 [OpenAPI 定义](api/openapi.yaml#L578-L592) · [商品响应样例](api/openapi.yaml#L2736-L2762) · [目录实现](../services/api-server/src/catalog/catalog.controller.ts#L30-L37) · [错误处理](api/openapi.yaml#L75-L111)
 
 ## 07 比价
 
-### 接口二　我的黑色 M 码，在哪买更便宜？
+### 接口二　比较指定规格的到手价
 
 `POST /api/v1/price-comparisons`　·　`comparePrices`　·　沿用登录凭证
+
+**请求体**　规格编号必填。优惠模式可选，默认只扣本人可用的券。
 
 ```json
 {"variantId": "variant_black_m", "couponMode": "eligible_only"}
 ```
 
-| 契约 | 客户端看到什么 |
-| --- | --- |
-| 输入 | 规格编号必填。优惠模式可省略，默认只扣本人可用的券。改传 `exclude_coupons` 则按无券价计算。 |
-| 成功 `200` | `mode` 为 `cross_platform`，`validPlatformCount` 为 2。模拟样例的 `validQuotes` 依次为 B 159 元、A 167 元，灰 M 进入 `excludedQuotes`。 |
-| 数据不足 `200` | 只剩一个有效平台时为 `single_platform`，没有有效报价时为 `no_valid_quotes`，同时说明排除原因。 |
-| 请求出错 | 缺规格编号返回 `400`，规格不存在返回 `404`。服务暂不可用返回 `503`，保留选择并提示重试。 |
+**200 响应中的 data 节选**　金额单位为分，模拟验收数据。
 
-**内部调用**　`compareQuotes` 接收报价、券资格、规格、优惠模式、证据模式和时间，返回排序、排除原因与平台数。
+```json
+{
+  "mode": "cross_platform",
+  "validPlatformCount": 2,
+  "validQuotes": [
+    {"quoteId": "quote_b", "payableMinor": 15900},
+    {"quoteId": "quote_a", "payableMinor": 16700}
+  ],
+  "excludedQuotes": [{
+    "exclusionReasons": ["variant_mismatch"]
+  }]
+}
+```
 
-[接口契约](api/openapi.yaml#L608-L625) · [请求字段](api/openapi.yaml#L1442-L1452) · [响应样例](api/openapi.yaml#L2825-L2895) · [内部接口](design/internal-interfaces.md) · [算价与排序](../services/api-server/src/pricing/compare.ts#L28-L69)
+**内部函数**　`compareQuotes(rows, variantId, couponMode, evidenceMode, now): PriceComparison`。报价行含当前用户的券资格，返回排序结果、排除原因和有效平台数。
+
+**边界**　缺规格编号返回 `400 VALIDATION_ERROR`，规格不存在返回 `404 RESOURCE_NOT_FOUND`，服务不可用返回 `503 SERVICE_UNAVAILABLE`。查询成功但无有效报价仍返回 `200`，模式为 `no_valid_quotes`。
+
+[接口契约](api/openapi.yaml#L608-L625) · [请求字段](api/openapi.yaml#L1442-L1452) · [完整响应样例](api/openapi.yaml#L2825-L2894) · [内部接口](design/internal-interfaces.md) · [算价函数签名与实现](../services/api-server/src/pricing/compare.ts#L28-L69)
 
 ## 08 提问
 
