@@ -11,16 +11,17 @@ export type Slot = {
 type Suggestion = { slots: Slot[]; missing: { position: string; reason: string }[] };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public details?: { assetId?: string }) {
     super(message);
   }
 }
 
-async function post(path: string, body: unknown, token?: string) {
+export async function request(path: string, body: unknown, token?: string, method = 'POST', key?: string) {
   const response = await fetch('/api/v1/' + path, {
-    method: 'POST',
+    method,
     headers: {
-      'Content-Type': 'application/json',
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+      ...(key && { 'Idempotency-Key': key }),
       ...(token && { Authorization: 'Bearer ' + token }),
     },
     body: JSON.stringify(body),
@@ -32,13 +33,13 @@ async function post(path: string, body: unknown, token?: string) {
   if (!response.ok || result?.success !== true || !result.data) {
     const message = response.status === 503 ? '衣橱服务暂时不可用，请稍后重试。' :
       result?.error?.message || '接口暂时无法返回预览，请重试。';
-    throw new ApiError(response.status, result?.error?.code || '', message);
+    throw new ApiError(response.status, result?.error?.code || '', message, result?.error?.details);
   }
   return result.data;
 }
 
 export async function startSession(credentials: { email: string; password: string } | { refreshToken: string }): Promise<Session> {
-  const result = await post('auth/' + ('email' in credentials ? 'login' : 'refresh'), credentials);
+  const result = await request('auth/' + ('email' in credentials ? 'login' : 'refresh'), credentials);
   if (typeof result.accessToken !== 'string' || !result.accessToken ||
       typeof result.refreshToken !== 'string' || !result.refreshToken) throw new Error('登录信息无效，请重新登录。');
   return { accessToken: result.accessToken, refreshToken: result.refreshToken };
@@ -70,7 +71,7 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
       replacePosition: 'shoes',
     }),
   };
-  const data = await post('outfits/suggestions', body, accessToken) as Suggestion;
+  const data = await request('outfits/suggestions', body, accessToken) as Suggestion;
   if (!Array.isArray(data.slots) || !data.slots.every(validSlot) ||
       new Set(data.slots.map(s => s.position)).size !== data.slots.length ||
       !Array.isArray(data.missing) || !data.missing.every(m => typeof m?.position === 'string' && typeof m.reason === 'string')) {
@@ -93,4 +94,21 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
     return { ...slot, image: next.image };
   });
   return { slots, missing: data.missing };
+}
+
+export async function withSession<T>(session: Session, onRefresh: (next: Session) => void,
+  action: (accessToken: string) => Promise<T>): Promise<T> {
+  try {
+    return await action(session.accessToken);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401 || error.code !== 'TOKEN_EXPIRED') throw error;
+    let next: Session;
+    try {
+      next = await startSession({ refreshToken: session.refreshToken });
+    } catch {
+      throw new ApiError(401, 'UNAUTHENTICATED', '会话已结束，请重新登录。');
+    }
+    onRefresh(next);
+    return action(next.accessToken);
+  }
 }
