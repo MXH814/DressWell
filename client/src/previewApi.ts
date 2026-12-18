@@ -8,7 +8,8 @@ export type Slot = {
   snapshot: { title: string };
   image: { signedUrl: string | null } | null;
 };
-type Suggestion = { slots: Slot[]; missing: { position: string; reason: string }[] };
+export type Conditions = { occasion: string; manualConditions: string[] };
+export type Suggestion = { slots: Slot[]; reasons: string[]; missing: { position: string; reason: string }[] };
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: { assetId?: string }) {
@@ -59,9 +60,9 @@ function sameSource(a: Source, b: Source) {
     b.type === 'candidate' && a.candidateId === b.candidateId;
 }
 
-export async function suggest(accessToken: string, current?: Slot[]): Promise<Suggestion> {
+export async function suggest(accessToken: string, conditions: Conditions, current?: Slot[]): Promise<Suggestion> {
   const body = {
-    occasion: '日常', manualConditions: [],
+    occasion: conditions.occasion, manualConditions: conditions.manualConditions,
     ...(current && {
       slots: current.map(({ position, source }) => ({
         position, locked: position !== 'shoes',
@@ -74,8 +75,12 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
   const data = await request('outfits/suggestions', body, accessToken) as Suggestion;
   if (!Array.isArray(data.slots) || !data.slots.every(validSlot) ||
       new Set(data.slots.map(s => s.position)).size !== data.slots.length ||
+      !Array.isArray(data.reasons) || !data.reasons.every(reason => typeof reason === 'string') ||
       !Array.isArray(data.missing) || !data.missing.every(m => typeof m?.position === 'string' && typeof m.reason === 'string')) {
     throw new Error('搭配数据不完整，请重试。');
+  }
+  if (data.slots.some(slot => slot.availability !== 'wearable' || slot.source.type !== 'wardrobe')) {
+    throw new Error('推荐中有不可穿的衣物，请重新获取搭配。');
   }
   if (!current) return data;
   const missingShoes = data.missing.some(m => m.position === 'shoes');
@@ -87,13 +92,13 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
     if (!next) throw mismatch();
     const unchanged = sameSource(slot.source, next.source);
     if (slot.position === 'shoes' && !missingShoes) {
-      if (next.availability !== 'wearable' || next.locked || unchanged) throw mismatch();
+      if (next.locked || unchanged) throw mismatch();
       return next;
     }
     if (!unchanged || (slot.position !== 'shoes' && !next.locked)) throw mismatch();
     return { ...slot, image: next.image };
   });
-  return { slots, missing: data.missing };
+  return { ...data, slots };
 }
 
 export async function withSession<T>(session: Session, onRefresh: (next: Session) => void,

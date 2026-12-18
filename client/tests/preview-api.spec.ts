@@ -124,3 +124,169 @@ for (const missingShoes of [false, true]) {
     await expect(form.locator('[data-slot="top"] image')).toHaveAttribute('href', fresh.image.signedUrl);
   });
 }
+
+test('generates for a commute and keeps its conditions on shoe swap and wardrobe refresh', async ({ page }) => {
+  await connect(page, route => result(route));
+  const commute = { occasion: '通勤', manualConditions: ['下雨', '需要步行'] };
+  const rainBoots = makeSlot('shoes', 'rain', '雨靴');
+  const walking = makeSlot('shoes', 'walk', '防水步行鞋');
+  const requests: unknown[] = [];
+  await page.route('**/api/v1/outfits/suggestions', route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    return ok(route, {
+      slots: [original[0], original[1], body.replacePosition ? walking : rainBoots],
+      reasons: [body.replacePosition ? '步行鞋轻便，鞋面防水。' : '雨天通勤建议穿雨靴。'],
+      missing: [{ position: 'outerwear', reason: '还缺一件雨衣' }],
+    });
+  });
+  await page.getByText('调整条件').click();
+  await page.getByLabel('场合').fill(' 通勤 ');
+  await page.getByLabel(/手填条件/).fill(' 下雨 \n\n需要步行 ');
+  await page.getByText('生成搭配').click();
+  await expect(page.getByText('雨天通勤建议穿雨靴。')).toBeVisible();
+  await expect(page.getByText(/还缺一件雨衣/)).toBeVisible();
+  expect(requests[0]).toEqual(commute);
+  await page.getByText('只换鞋').click();
+  await expect(page.getByRole('status')).toContainText('已换上防水步行鞋');
+  await expect(page.getByText('步行鞋轻便，鞋面防水。')).toBeVisible();
+  expect(requests[1]).toEqual({
+    ...commute, replacePosition: 'shoes',
+    slots: [original[0], original[1], rainBoots].map(({ position, source, locked }) => ({ position, source, locked })),
+  });
+  await page.route('**/api/v1/wardrobe/items**', route => {
+    const item = { itemId: 'coat', category: 'outerwear', title: '大衣', wearability: 'wearable', image: null };
+    return route.request().method() === 'GET'
+      ? ok(route, { items: [item], total: 1 }) : ok(route, { ...item, wearability: 'unavailable' });
+  });
+  await page.getByText('管理衣物').click();
+  await page.getByRole('switch').click();
+  await expect(page.getByRole('switch')).not.toBeChecked();
+  await page.getByText('返回试搭').click();
+  await expect(page.getByText('雨天通勤建议穿雨靴。')).toBeVisible();
+  expect(requests[2]).toEqual(commute);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('validates conditions and retains a failed draft for retry without losing the last outfit', async ({ page }) => {
+  await connect(page, route => result(route));
+  const conditions = Array.from({ length: 8 }, (_, i) => '条件' + i);
+  const occasion = '课'.repeat(60);
+  let calls = 0;
+  await page.route('**/api/v1/outfits/suggestions', route => {
+    expect(route.request().postDataJSON()).toEqual({ occasion, manualConditions: conditions });
+    if (++calls === 1) return fail(route, 503, 'SERVICE_UNAVAILABLE');
+    if (calls === 2) return result(route, [{ ...original[0], availability: 'returned' }]);
+    return result(route, [original[0]], [{ position: 'shoes', reason: '找不到合适的鞋' }]);
+  });
+  await page.getByText('调整条件').click();
+  const scene = page.getByLabel('场合');
+  const manual = page.getByLabel(/手填条件/);
+  const submit = page.getByText('生成搭配');
+  const status = page.getByRole('status');
+  for (const invalid of ['   ', occasion + '堂']) {
+    await scene.fill(invalid);
+    await submit.click();
+    await expect(status).toContainText('填写 1 至 60');
+  }
+  await scene.fill(occasion);
+  for (const invalid of [conditions.concat('第九条').join('\n'), '风'.repeat(61)]) {
+    await manual.fill(invalid);
+    await submit.click();
+    await expect(status).toContainText('最多填写 8 条');
+  }
+  expect(calls).toBe(0);
+  await manual.fill(conditions.join('\n'));
+  await submit.click();
+  await expect(status).toContainText('暂时不可用');
+  await expect(manual).toHaveValue(conditions.join('\n'));
+  await submit.click();
+  await expect(status).toContainText('不可穿');
+  await page.getByText('取消').click();
+  await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/第一双鞋/);
+  await page.getByText('调整条件').click();
+  await expect(scene).toHaveValue('日常');
+  await scene.fill(occasion);
+  await manual.fill(conditions.join('\n'));
+  await submit.click();
+  await expect(status).toContainText('找不到合适的鞋');
+  await page.getByText('获取搭配').click();
+  await expect.poll(() => calls).toBe(4);
+});
+
+test('replaces the previous explanation and clears private conditions after sign-in expires', async ({ page }) => {
+  await connect(page, route => result(route));
+  const answers = new Map([
+    ['下雨', '通勤有雨，鞋面防水。'],
+    ['需要步行', '通勤步行，选择轻便的鞋。'],
+  ]);
+  await page.route('**/api/v1/outfits/suggestions', route => {
+    const { occasion, manualConditions, replacePosition } = route.request().postDataJSON();
+    if (replacePosition) return fail(route, 401, 'UNAUTHENTICATED');
+    if (occasion === '日常') return result(route);
+    expect(occasion).toBe('通勤');
+    expect(manualConditions).toHaveLength(1);
+    return ok(route, { slots: original, reasons: [answers.get(manualConditions[0])], missing: [] });
+  });
+  for (const [condition, reason] of answers) {
+    await page.getByText('调整条件').click();
+    await page.getByLabel('场合').fill('通勤');
+    await page.getByLabel(/手填条件/).fill(condition);
+    await page.getByText('生成搭配').click();
+    await expect(page.getByText(reason)).toBeVisible();
+  }
+  await expect(page.getByText('通勤有雨，鞋面防水。')).toHaveCount(0);
+  await page.getByText('只换鞋').click();
+  await expect(page.getByRole('status')).toContainText('请重新登录');
+  await page.getByLabel('邮箱').fill('second@example.test');
+  await page.getByLabel('密码').fill('test-only');
+  await page.getByText('登录并预览').click();
+  await page.getByText('调整条件').click();
+  await expect(page.getByLabel('场合')).toHaveValue('日常');
+  await expect(page.getByLabel(/手填条件/)).toHaveValue('');
+});
+
+test('shoe-only responses preserve other gaps until a full outfit is generated', async ({ page }) => {
+  await connect(page, route => result(route));
+  const topGap = { position: 'top', reason: '衣橱中还没有可穿的上装。' };
+  const noShoes = { position: 'shoes', reason: '暂无其他可替换的鞋履，已保留原搭配。' };
+  let calls = 0;
+  await page.route('**/api/v1/outfits/suggestions', route => {
+    const body = route.request().postDataJSON();
+    if (!body.replacePosition) {
+      return body.occasion === '通勤'
+        ? result(route, original.slice(1), [topGap])
+        : result(route, original);
+    }
+    expect(body.slots.map((slot: { position: string }) => slot.position)).toEqual(['bottom', 'shoes']);
+    switch (++calls) {
+      case 1: return result(route, [original[1], alternate]);
+      case 2: return result(route, [original[1], alternate], [noShoes]);
+      case 3: return fail(route, 503, 'SERVICE_UNAVAILABLE');
+      default: return result(route, original.slice(1), [{ ...topGap, reason: '请补充上装。' }]);
+    }
+  });
+  const generate = async (occasion: string) => {
+    await page.getByText('调整条件').click();
+    await page.getByLabel('场合').fill(occasion);
+    await page.getByText('生成搭配').click();
+  };
+  await generate('通勤');
+  const gap = page.getByText(/衣橱中还没有可穿的上装/);
+  const swap = page.getByRole('button', { name: '只换鞋' });
+  const status = page.getByRole('status');
+  await expect(gap).toBeVisible();
+  for (const notice of ['已换上帆布鞋', noShoes.reason, '暂时不可用']) {
+    await swap.click();
+    await expect(status).toContainText(notice);
+    await expect(gap).toBeVisible();
+    await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/灰裤子、帆布鞋/);
+  }
+  await swap.click();
+  await expect(status).toContainText('已换上第一双鞋');
+  await expect(gap).toHaveCount(0);
+  await expect(page.getByText(/请补充上装/)).toHaveCount(1);
+  await generate('日常');
+  await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/白衬衫/);
+  await expect(page.getByText(/请补充上装/)).toHaveCount(0);
+});
