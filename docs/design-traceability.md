@@ -2,7 +2,7 @@
 
 [需求与模型矩阵](requirements-traceability.md)记录故事、负责人和模型。下表按验收增量排列，点击用例可看 SRS v1.0 的原始验收条件，点击操作名可看本次评审的接口定义。页面列描述用户操作和服务端职责，实际交付以联调记录为准。
 
-截至 2026 年 12 月 16 日，[客户端设计](client-design.md)已合入。评审采用 [#78 的 OpenAPI 0.1.0-draft.2](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1-L11) 和 [#106 的服务端模块划分](https://github.com/MXH814/DressWell/blob/ca440cadb6a42daf138e7bb1a28ec1b37658cfdf/docs/server-architecture.md#L118-L133)，两份草案均固定到本次核对的提交。表中列出契约 `x-uc` 对应的 30 个业务操作。同一行可包含读取、编辑等不同分支。另有 5 个通用身份操作，分别用于注册、登录、续签、退出及读取本人信息，见[会话接口](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L167-L240)。
+[客户端设计](client-design.md)、[API 契约](api/openapi.yaml)和[服务端设计](server-architecture.md)均已合入。12 月 16 日评审采用 [#78 的 OpenAPI 0.1.0-draft.2](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1-L11) 和 [#106 的服务端模块划分](https://github.com/MXH814/DressWell/blob/ca440cadb6a42daf138e7bb1a28ec1b37658cfdf/docs/server-architecture.md#L118-L133)，链接固定到当时核对的提交。表中列出契约 `x-uc` 对应的 30 个业务操作。同一行可包含读取、编辑等不同分支。另有 5 个通用身份操作，分别用于注册、登录、续签、退出及读取本人信息，见[会话接口](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L167-L240)。
 
 ## v0.1 衣橱与第一套搭配
 
@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | [UC-21](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L79) | 公开示例 → 公开资源 | [`listPublicExamples`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L243) | 访客可打开公开示例。直接访问私人衣橱、搭配或照片时，响应中不能出现私人内容。 |
 | [UC-04](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L65) | 个人衣橱 → 图片与个人物品 | [`createImageUpload`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L256)、[`completeImageUpload`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L277)、[`listWardrobeItems`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L307)、[`createWardrobeItem`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L334)、[`getWardrobeItem`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L353)、[`updateWardrobeItem`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L364) | 附图时先申请地址、直传并确认，再用已确认的图片标识登记。回读同一件夹克，修改类别后列表与详情一致。 |
-| [UC-20](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L97) | 衣物照片 → 身份与私有图片 | [`createImageUpload`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L256)、[`completeImageUpload`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L277)、[`signImageReads`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L292)、[`createWardrobeItem`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L334) | 乙持有甲的图片标识时拿不到内容。混合本人和他人标识申请读地址，按草案整批返回 404。甲可正常查看原图。 |
+| [UC-20](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L97) | 衣物照片 → 身份与私有图片 | [`createImageUpload`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L256)、[`completeImageUpload`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L277)、[`signImageReads`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L292)、[`createWardrobeItem`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L334) | 乙持有甲的图片标识时拿不到内容。混合本人和他人标识申请读地址，按契约整批返回 404。甲可正常查看原图。 |
 | [UC-05](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L66) | 衣橱与试搭间 → 个人物品、穿搭 | [`listWardrobeItems`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L307)、[`updateWardrobeItem`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L364)、[`suggestOutfit`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L407) | 把米白裙标为不可穿，衣橱里仍能管理，重新生成的建议里须排除它。 |
 | [UC-15](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L76) | 试搭间 → 穿搭 | [`suggestOutfit`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L407)、[`saveOutfit`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L441) | 填写通勤、下雨、需要步行。核对可穿单品、理由和缺项。换鞋时沿用原条件，用户决定保存后才写入整套。 |
 | [UC-08](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L69) | 试搭间 → 穿搭 | [`suggestOutfit`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L407)、[`updateOutfitSlot`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L476) | 换鞋预览保留其他位置、来源、锁定值和图片标识。无替代时保留原鞋并提示原因。显式修改已存搭配才提交版本，冲突后重读。 |
@@ -57,14 +57,34 @@
 
 ## UC-11 面试衬衫
 
-[访谈 A04](用户调研访谈纪要.md#a04) 中，白衬衫肩袖合身，站到窗边却能看清内搭轮廓。[故事 #24](https://github.com/MXH814/DressWell/issues/24) 要求用户查看面试搭配时能分开看到尺寸结果和透光性提醒。以下分工提请客户端与服务端负责人共同确认。
+[访谈 A04](用户调研访谈纪要.md#a04) 中，白衬衫肩袖合身，站到窗边却能看清内搭轮廓。[故事 #24](https://github.com/MXH814/DressWell/issues/24) 要求用户查看面试搭配时能分开看到尺寸结果和透光性提醒。以下分工见[人工评审记录](#人工评审记录)。
 
 1. **客户端保留场合。** 新搭配沿用用户在试搭间填写的 `occasion`，重开时从该套搭配详情读回。选择参考旧衣和目标衬衫规格后，只向 `compareSizes` 提交 `itemId` 和 `variantId`。面试场合留在搭配页。[试搭输入](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1174-L1182) · [已存搭配](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1235-L1255) · [尺寸请求](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1405-L1411)
-2. **服务端给出尺寸结果和通用提醒。** [#108 的实现草案](https://github.com/MXH814/DressWell/blob/4d35a07f8dec0e5824335854b96bf37a992e97a7/services/api-server/src/catalog/catalog.controller.ts#L39-L52) 按测量数据生成 `dimensions`，并通过 `tryOnNotes` 提醒用户在实际光线下核对透光性。尺寸相符也保留该提醒。
+2. **服务端给出尺寸结果和通用提醒。** [#108 的尺寸对照实现](https://github.com/MXH814/DressWell/blob/4d35a07f8dec0e5824335854b96bf37a992e97a7/services/api-server/src/catalog/catalog.controller.ts#L39-L52) 按测量数据生成 `dimensions`，并通过 `tryOnNotes` 提醒用户在实际光线下核对透光性。尺寸相符也保留该提醒。
 3. **客户端展示和补充提示。** 尺寸结果与试穿提醒分区显示。面试衬衫缺少透光资料时，若服务端已有透光提醒，展示一次即可。若 [`tryOnNotes`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1412-L1423) 为空或只提到其他事项，保留已有提示，并补充“透光性待确认，建议穿上面试当天的内搭，在窗边试穿”。切换搭配或规格后，按当前选择重新展示。
 
 **联调判据。** 固定同一件尺寸相符、透光性未知的衬衫，分别模拟含透光提醒、空数组、仅含叠穿提醒三种响应。逐次核对请求字段与页面截图。三次都应保留尺寸结论，单独显示一次透光性提醒，第三次还应保留叠穿提醒。再重开已保存的面试搭配，确认场合和提示仍对应当前衬衫。提示缺失、重复或将尺寸合适解释成不透光，均记为失败。
 
 ## UC-22 搭配详情待联调
 
-保存和读取接口从 v0.1 提供，UC-07 和 UC-22 还依赖 v0.2 的候选规格。草案对 [`candidateState`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1148-L1154) 和 [`snapshot.candidateSpec`](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1155-L1165) 写了返回条件。请在联调中用有已核实规格的候选核对这两项，捕捉列表成功但详情缺字段的情况。
+保存和读取接口从 v0.1 提供。UC-07 与 UC-22 的购前搭配还需要 v0.2 的候选规格。客户端从 `listOutfits` 摘要中定位原 `outfitId`，再读取 `getOutfit` 详情。计时包含打开详情，止于三件单品、规格和状态全部可见。
+
+| 核对对象 | 服务端返回条件 | 客户端恢复时的判定 |
+| --- | --- | --- |
+| 候选状态 | 从 v0.2 起，候选位置返回当前 `candidateState`。 | 按原候选标识核对。测试期间没有其他改写，缺失或状态改变均失败。 |
+| 保存时的规格 | 保存时有规格才带 `snapshot.candidateSpec`。手填未核实的规格保留 `unverified`，后续商品资料不能覆盖历史快照。 | 本次验收使用已核实规格。缺失、规格不符或核实状态变化均失败。原本无规格的记录另测。 |
+| 自有单品 | 每个位置按来源返回当前 `availability`。 | 按两件自有衣物的原标识逐一核对，不能只检查单品总数。 |
+
+[搭配位置与历史快照](../services/api-server/src/outfits/slots.ts) · [规格核实](../services/api-server/src/candidates/candidates.controller.ts) · [三轮计时要求](#联调时需要保留的证据)
+
+## 人工评审记录
+
+2026 年 12 月 16 日，以下记录均针对 PR #118 的 `8fef118` 版内容。12 月 17 日同步主分支后，四份追溯文档保持一致，[PR #118 已合入](https://github.com/MXH814/DressWell/commit/40d3b837ebd69b3c0ea328e464c284bf65383808)。
+
+| 评审人 | 记录与范围 |
+| --- | --- |
+| 马祥珲（组长） | [批准并提出跟进项](https://github.com/MXH814/DressWell/pull/118#pullrequestreview-6372718345)。核对 21 个用例和 55 处操作引用，要求升级矩阵并补录两端意见。 |
+| 唐正浩（服务端） | [逐项确认 UC-11 与 UC-22](https://github.com/MXH814/DressWell/pull/118#issuecomment-7773683616)。说明提醒去重与补充、历史规格和现态的区别、详情恢复及计时边界。 |
+| 臧真宇（客户端） | [批准同版 PR](https://github.com/MXH814/DressWell/pull/118#pullrequestreview-6374748991)。该次批准未附逐项文字说明。 |
+
+后续联调需记录 UC-11 的三种响应和页面结果，以及 UC-22 的三轮真机耗时与逐项核对结果。
