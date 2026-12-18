@@ -4,7 +4,7 @@
 
 ## 汇报导航
 
-**[开始汇报](#01-夹克比价)**　·　[课前检查](#课前检查)　·　[提问与备查](#09-现场提问)
+**[课前检查](#课前检查)** → **[追溯矩阵 v1](#追溯矩阵-v1)** → **[概要设计](#01-夹克比价)**　·　[提问与备查](#09-现场提问)
 
 | 环节 | 本页跳转 | 设计原文 |
 | --- | --- | --- |
@@ -15,9 +15,58 @@
 
 ---
 
+## 课前检查
+
+**[下一步 · 追溯矩阵 v1](#追溯矩阵-v1)**　·　[返回导航](#汇报导航)
+
+### 需求分析规约与模型定稿
+
+[需求分析规约 v1 · 分析范围](requirements-analysis.md#分析范围) 沿用 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)，覆盖 **18 个功能用例和 3 个非功能用例**。系统负责试搭、比价和购后记录，下单付款由商家完成。[定稿 PR #129](https://github.com/MXH814/DressWell/pull/129)
+
+五份分析模型源文件已合入 [main 的 models 目录](https://github.com/MXH814/DressWell/tree/main/models)。以用户收货后决定留用为例，三种图分别回答三个问题。
+
+| 视角 | 可编辑源文件 | UC-13 留用后复用原搭配 |
+| --- | --- | --- |
+| 类图 · 谁负责保存信息？ | [分析类](../models/class-diagram.mmd?plain=1) | 待购候选记录购买阶段，衣橱单品代表已拥有的衣物，搭配位置保留原来的选择。 |
+| 状态图 · 哪些状态可以转换？ | [留用与回滚](../models/state-diagram.mmd?plain=1#L10-L15) | 从“已买待收”出发，保存成功才转为“已留用”。保存失败则回滚，保留原搭配并提示重试。 |
+| 顺序图 · 各方怎样协作？ | [试搭](../models/try-on-sequence.mmd?plain=1) · [比价](../models/price-comparison-sequence.mmd?plain=1) · [收货](../models/keep-return-sequence.mmd?plain=1#L14-L40) | 图 3 B 中，候选与留用服务发起事务，衣橱与搭配服务登记单品。单品写入和候选关联一起提交或回滚。 |
+
+**本次概要设计草稿**　[系统架构图](#02-系统架构) · [数据库 ER 图](#04-业务关系) · [对外 API 契约](#07-选规格) · [模块内部接口](design/internal-interfaces.md)
+
+**[下一步 · 追溯矩阵 v1](#追溯矩阵-v1)**　·　[返回导航](#汇报导航)
+
+---
+
+## 追溯矩阵 v1
+
+**[进入概要设计](#01-夹克比价)**　·　[返回导航](#汇报导航)
+
+**核对标准**　从每条需求能找到对应的用例和模型元素，从模型元素也能查回用例及需求。矩阵按 **需求 ID ↔ 用例 ↔ 模型元素** 阅读，另有用户故事、Issue 和交付增量供跟踪。
+
+| 需求 ID | 用例与验收条件 | 对应模型元素 |
+| --- | --- | --- |
+| [FR-01](requirements-srs.md?plain=1#L62) 指定规格比价 | [UC-01](requirements-traceability.md#uc-01) 按到手价排序，按不同平台计数。至少两个有效平台才能标为跨平台。 | [类图](../models/class-diagram.mmd?plain=1#L48-L67) 中的商品规格、报价、比较结果。[图 2 A](../models/price-comparison-sequence.mmd?plain=1#L27-L42) 分别处理多平台、单平台和无有效报价。 |
+| [FR-13](requirements-srs.md?plain=1#L74) 留用后找回原搭配 | [UC-13](requirements-traceability.md#uc-13) 留用成功后无需重新录入，仍能打开原搭配。 | [图 3 B](../models/keep-return-sequence.mmd?plain=1#L14-L40) 描述事务如何提交或回滚，[候选状态图](../models/state-diagram.mmd?plain=1#L12-L15) 给出成功和失败后的状态。 |
+
+**反向抽查**　[比较结果类 ComparisonResult](../models/class-diagram.mmd?plain=1#L64-L67) 保存有效平台数和展示模式。[按类反查](requirements-traceability.md#按分析类反查用例)可找到三条用例。
+
+| 用例 → 需求 | 检查什么 |
+| --- | --- |
+| [UC-01 → FR-01](requirements-traceability.md#uc-01) | 同一平台两家店，仍只计一个平台。 |
+| [UC-10 → FR-10](requirements-traceability.md#uc-10) | 失效或待核实的报价单列，不能参与有效排序。 |
+| [UC-19 → NFR-01](requirements-traceability.md#uc-19) | [性能验收标准](requirements-analysis.md#非功能需求的判定)要求 20 次结果全部正确，至少 19 次在 2 秒内显示，单次不得超过 10 秒。 |
+
+**覆盖核对**　21 个基线用例分别关联 21 条用户故事。将[矩阵原表](requirements-traceability.md#uc-01)的“主要分析类”列与[反查索引](requirements-traceability.md?plain=1#L49-L69)逐项比对，15 个分析类与用例之间的 58 组对应关系双向一致。[基线与图源检查脚本](../.github/scripts/trace.py)
+
+**[进入概要设计](#01-夹克比价)**　·　[返回导航](#汇报导航)
+
+---
+
 ## 01 夹克比价
 
 **[下一步 · 系统架构](#02-系统架构)**　·　[返回导航](#汇报导航)
+
+**从需求到设计**　[FR-01 ↔ UC-01](#追溯矩阵-v1) 要求比较同一规格的到手价，并说明覆盖几个平台。[设计追溯表](design-traceability.md#v02-买前搭配与比价)将它分给目录和报价模块，分别通过 `getProduct` 确认规格、`comparePrices` 核算排名和平台数。
 
 ### 同一件夹克，为什么标价高的反而便宜？
 
@@ -30,7 +79,7 @@
 
 **不用券会怎样？**　平台 A 仍为 167 元，平台 B 变为 169 元，A 反而便宜 2 元。
 
-[UC-01 模拟验收样例](requirements-srs.md#uc-01-跨平台与降级验收) · [三条示例报价](api/openapi.yaml#L2825-L2895) · [设计追溯](design-traceability.md#v02-买前搭配与比价)
+[UC-01 模拟验收样例](requirements-srs.md#uc-01-跨平台与降级验收) · [三条示例报价](api/openapi.yaml#L2825-L2895)
 
 ---
 
@@ -262,6 +311,8 @@ erDiagram
 }
 ```
 
+**对应 UC-01**　`validPlatformCount` 为 2，`mode` 为 `cross_platform`。若只剩同一平台的两家店，平台数为 1，模式改为 `single_platform`。
+
 **内部函数**　`compareQuotes(rows, variantId, couponMode, evidenceMode, now)` 返回 `PriceComparison`。报价行包含本人券资格，服务端决定证据模式和核算时间。
 
 | 缺规格编号 | 规格不存在 | 服务不可用 | 查询成功，无有效报价 |
@@ -297,21 +348,3 @@ erDiagram
 **购后延伸**　同键重试沿用原回执，写入失败整笔回滚。留用成功后，原搭配通过候选关联到新衣物。
 
 [留用与退货的异常处理](design/internal-interfaces.md?plain=1#L25-L32) · [并发留用和读回原搭配测试](../services/api-server/test/api.test.mjs#L202-L221)
-
----
-
-## 课前检查
-
-**[开始汇报](#01-夹克比价)**　·　[返回导航](#汇报导航)
-
-### 指定规格比价的需求、用例与模型
-
-| 检查项 | 仓库入口 | 核对内容 |
-| --- | --- | --- |
-| 分析规约 v1 | [定稿首页](requirements-analysis.md) · [评审记录](requirements-analysis.md?plain=1#L65) | 第五课规约已定稿，仓库记录教师口头评审通过。 |
-| 分析模型 | [模型目录](../models/) · [类图](../models/class-diagram.mmd?plain=1) · [状态图](../models/state-diagram.mmd?plain=1) · [试搭](../models/try-on-sequence.mmd?plain=1) · [比价](../models/price-comparison-sequence.mmd?plain=1) · [收货](../models/keep-return-sequence.mmd?plain=1) | 一张类图、一张状态图、三张顺序图，均有可编辑源文件。 |
-| 追溯矩阵 v1 | [UC-01 所在行](requirements-traceability.md#uc-01) · [按类反查](requirements-traceability.md#按分析类反查用例) | 21 条基线用例、21 条用户故事、15 个分析类。 |
-
-**需求**　[FR-01](requirements-srs.md?plain=1#L62) 要求按指定规格比价。**用例**　[UC-01](requirements-traceability.md#uc-01) 核算到手价并区分平台。**模型**　[类图](../models/class-diagram.mmd?plain=1#L48-L60) 与 [顺序图 2A](../models/price-comparison-sequence.mmd?plain=1#L9-L42) 给出规格、报价、比较结果及交互。
-
-**[开始汇报](#01-夹克比价)**　·　[返回导航](#汇报导航)
