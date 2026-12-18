@@ -2,26 +2,43 @@
 
 **第 11 组**　从挑衣比价到日常搭配，你的 AI 衣橱管家
 
-[开讲前检查](#09-课前检查)　｜　架构 3 分钟 [场景](#01-场景) · [分层](#02-分层) · [选型](#03-选型)　｜　数据库 2 分钟 [核心表](#04-核心表) · [范式](#05-范式)　｜　接口 2 分钟 [选规格](#06-选规格) · [比价](#07-比价)　｜　[提问 1 分钟](#08-提问)
+## 汇报导航
 
-## 01 场景
+**[开始汇报](#01-夹克比价)**　·　[课前检查](#课前检查)　·　[提问与备查](#09-现场提问)
+
+| 环节 | 本页跳转 | 设计原文 |
+| --- | --- | --- |
+| 架构 · 3 分钟 | [夹克比价](#01-夹克比价) → [系统架构](#02-系统架构) → [架构选型](#03-架构选型) | [模块协作图](server-architecture.md) · [架构决策记录](design/server-decisions.md) |
+| 数据库 · 2 分钟 | [业务 ER 图](#04-业务关系) → [三张核心表](#05-三张核心表) → [三范式](#06-三范式) | [数据库设计](design/database-design.md) · [表结构](../services/api-server/prisma/schema.prisma#L567-L696) |
+| 接口 · 2 分钟 | [GET 选规格](#07-选规格) → [POST 比到手价](#08-比到手价) | [OpenAPI](api/openapi.yaml#L578-L625) · [内部接口](design/internal-interfaces.md) |
+| 提问 · 1 分钟 | [换券、换店、报价失效](#09-现场提问) | [验收用例](requirements-srs.md#uc-01-跨平台与降级验收) · [比价测试](../services/api-server/test/pricing.mjs#L74-L132) |
+
+---
+
+## 01 夹克比价
+
+**[下一步 · 系统架构](#02-系统架构)**　·　[返回导航](#汇报导航)
 
 ### 同一件夹克，为什么标价高的反而便宜？
 
-我在衣橱里搭好了一套衣服，想买其中那件**黑色 M 码夹克**。三条报价里，该选哪一条？
+我在衣橱里搭好了一套衣服，想买其中那件**黑色 M 码夹克**。下面三条模拟报价里，该选哪一条？
 
 | 平台 A · 黑色 M | 平台 B · 黑色 M | 平台 A · 灰色 M |
 | --- | --- | --- |
 | 标价 159 元，运费 8 元 | 标价 169 元，可用券 10 元，包邮 | 标价 139 元，颜色不符 |
 | 到手 **167 元** | 到手 **159 元** | **不参与排序** |
 
-**如果不用券**　平台 A 仍为 167 元，平台 B 变为 169 元。换一个优惠条件，排序就变了。
+**不用券会怎样？**　平台 A 仍为 167 元，平台 B 变为 169 元，A 反而便宜 2 元。
 
 [UC-01 模拟验收样例](requirements-srs.md#uc-01-跨平台与降级验收) · [三条示例报价](api/openapi.yaml#L2825-L2895) · [设计追溯](design-traceability.md#v02-买前搭配与比价)
 
-## 02 分层
+---
 
-### 系统目标架构　一次查价经过哪些模块？
+## 02 系统架构
+
+**[下一步 · 架构选型](#03-架构选型)**　·　[返回导航](#汇报导航)
+
+**系统目标架构**　沿绿色路径看一次查价。
 
 ```mermaid
 flowchart LR
@@ -37,7 +54,8 @@ flowchart LR
     end
     V --> H["Supabase Auth"]
     R --> D[("PostgreSQL")]
-    W --> S["私有图片存储"]
+    W -->|签发地址| S["私有图片存储"]
+    U -->|签名读写| S
     C -.-> M["模型与检索索引"]
     T["批处理 · 商品导入与索引更新"] -.-> D
     T -.-> M
@@ -46,15 +64,25 @@ flowchart LR
     linkStyle 0,1,2,5,9 stroke:#087562,stroke-width:3px
 ```
 
-**查价路径**　界面选规格，网关转发，接口层验证账号和参数。目录确认规格，报价模块核算到手价，数据层从同一快照读报价与券资格。
+| 界面层 | 业务层 | 数据访问层 |
+| --- | --- | --- |
+| 选规格、切换用券条件、展示排名 | 接口校验身份与参数，目录核对规格，报价模块算价和排序 | Prisma 在可重复读事务中读取报价和本人券资格 |
 
-**外部依赖**　认证服务核验身份。图片通过签名地址存取。虚线代表规划中的顾问、检索与批处理路径，查已采集报价无需等待模型推理。
+**接口边界**　用户在界面选规格，客户端通过 OpenAPI 约定的接口查价，业务模块内部调用算价函数。认证交给 Supabase Auth，图片凭签名地址存取。
+
+**虚线**　规划中的顾问、检索与批处理。查询已采集的报价无需等待模型推理。
 
 [完整模块协作图](server-architecture.md) · [部署边界与外部依赖](design/server-decisions.md?plain=1#L5-L28) · [报价读取事务](../services/api-server/src/pricing/prices.controller.ts#L25-L40)
 
-## 03 选型
+**[下一步 · 架构选型](#03-架构选型)**　·　[返回导航](#汇报导航)
 
-### ADR 01　五个人维护一个仓库，怎么部署？
+---
+
+## 03 架构选型
+
+**[下一步 · 业务关系](#04-业务关系)**　·　[返回导航](#汇报导航)
+
+### ADR 01　五个人维护一个仓库，业务模块怎么部署？
 
 | 决策 | 依据与代价 |
 | --- | --- |
@@ -68,9 +96,13 @@ flowchart LR
 
 [ADR 01 原文](design/server-decisions.md) · [内部接口定义](design/internal-interfaces.md) · [架构评审 #106](https://github.com/MXH814/DressWell/pull/106)
 
-## 04 核心表
+---
 
-### 从已保存的试搭找到可比价的规格
+## 04 业务关系
+
+**[下一步 · 三张核心表](#05-三张核心表)**　·　[返回导航](#汇报导航)
+
+**从试搭找到报价**　搭配位置 `OutfitSlot` → 待购候选 `PurchaseCandidate` → 商品规格 `ProductVariant` → 报价 `PriceQuote`
 
 ```mermaid
 erDiagram
@@ -93,11 +125,19 @@ erDiagram
     User ||--o{ QuoteStatusChange : 操作
 ```
 
-**搭配与比价的连接点**　搭配位置可以指向待购候选。候选核实到具体规格后，才能比较这一规格的报价。
+**读图**　双竖线表示恰好一个，圆圈表示可以没有，分叉表示多个。候选核实到具体规格后，才能比较这一规格的报价。
 
 [衣橱与搭配 ER 图](design/database-design.md) · [商品与报价 ER 图](design/database-design.md#2从商品池到可比较报价) · [衣橱图源](../models/wardrobe-er.mmd?plain=1) · [报价图源](../models/pricing-er.mmd?plain=1)
 
-### 一款夹克、两种规格、三条报价
+**[下一步 · 三张核心表](#05-三张核心表)**　·　[返回导航](#汇报导航)
+
+---
+
+## 05 三张核心表
+
+**[下一步 · 三范式](#06-三范式)**　·　[返回导航](#汇报导航)
+
+**一款夹克、两种规格、三条报价**　黑色 M 码有两条报价，灰色 M 码有一条。
 
 ```mermaid
 erDiagram
@@ -128,15 +168,21 @@ erDiagram
     }
 ```
 
-**主外键**　各表的 `id` 是主键。款式到规格、规格到报价均为一对多。每条报价必属一款，最多关联一种规格。仅列关键字段。
+**主外键**　图中仅列关键字段。`PK` 是主键，`FK` 是外键。款式到规格、规格到报价均为一对多。每条报价必属一款，最多关联一种规格。
 
 **约束**　规格表的 `(productId, color, size)` 唯一。报价表用 `(productId, variantId)` 引用规格表的 `(productId, id)`，防止串款。
 
 [款式与规格表](../services/api-server/prisma/schema.prisma#L567-L591) · [报价表](../services/api-server/prisma/schema.prisma#L663-L684) · [唯一索引](../services/api-server/prisma/migrations/20261212000000_client_api/migration.sql#L153-L156) · [外键约束](../services/api-server/prisma/migrations/20261212000000_client_api/migration.sql#L222-L225)
 
-## 05 范式
+**[下一步 · 三范式](#06-三范式)**　·　[返回导航](#汇报导航)
 
-### 十家店卖同一款，改款名要更新几张表？
+---
+
+## 06 三范式
+
+**[下一步 · 选规格](#07-选规格)**　·　[返回导航](#汇报导航)
+
+### 十家店卖同一款，改标准款名要更新几张表？
 
 **只改款式表中的一行。** 规格和报价按编号引用，保留各店采集时的原始标题。
 
@@ -150,7 +196,11 @@ erDiagram
 
 [范式分析与其他例外](design/database-design.md?plain=1#L142-L157) · [券资格联合主键](../services/api-server/prisma/schema.prisma#L687-L696) · [数据库评审 #123](https://github.com/MXH814/DressWell/pull/123)
 
-## 06 选规格
+---
+
+## 07 选规格
+
+**[下一步 · 比到手价](#08-比到手价)**　·　[返回导航](#汇报导航)
 
 ### 接口一　读取商品详情，选定黑色 M 码
 
@@ -170,13 +220,9 @@ erDiagram
   "success": true, "requestId": "req_example",
   "data": {
     "productId": "product_jacket",
-    "brand": "示例品牌",
-    "styleCode": "DW-JACKET-012",
+    "brand": "示例品牌", "styleCode": "DW-JACKET-012",
     "title": "黑色夹克", "category": "outerwear",
-    "variants": [{
-      "variantId": "variant_black_m",
-      "color": "黑色", "size": "M"
-    }]
+    "variants": [{"variantId": "variant_black_m", "color": "黑色", "size": "M"}]
   },
   "error": null
 }
@@ -184,7 +230,13 @@ erDiagram
 
 [OpenAPI 定义](api/openapi.yaml#L578-L592) · [商品响应样例](api/openapi.yaml#L2736-L2762) · [目录实现](../services/api-server/src/catalog/catalog.controller.ts#L30-L37) · [错误处理](api/openapi.yaml#L75-L111)
 
-## 07 比价
+**[下一步 · 比到手价](#08-比到手价)**　·　[返回导航](#汇报导航)
+
+---
+
+## 08 比到手价
+
+**[下一步 · 现场提问](#09-现场提问)**　·　[返回导航](#汇报导航)
 
 ### 接口二　比较指定规格的到手价
 
@@ -200,25 +252,31 @@ erDiagram
 
 ```json
 {
-  "mode": "cross_platform",
-  "validPlatformCount": 2,
+  "mode": "cross_platform", "validPlatformCount": 2,
+  "evidenceMode": "acceptance_fixture",
   "validQuotes": [
     {"quoteId": "quote_b", "payableMinor": 15900},
     {"quoteId": "quote_a", "payableMinor": 16700}
   ],
-  "excludedQuotes": [{
-    "exclusionReasons": ["variant_mismatch"]
-  }]
+  "excludedQuotes": [{"exclusionReasons": ["variant_mismatch"]}]
 }
 ```
 
-**内部函数**　`compareQuotes(rows, variantId, couponMode, evidenceMode, now): PriceComparison`。报价行含当前用户的券资格，返回排序结果、排除原因和有效平台数。
+**内部函数**　`compareQuotes(rows, variantId, couponMode, evidenceMode, now)` 返回 `PriceComparison`。报价行包含本人券资格，服务端决定证据模式和核算时间。
 
-**边界**　缺规格编号返回 `400 VALIDATION_ERROR`，规格不存在返回 `404 RESOURCE_NOT_FOUND`，服务不可用返回 `503 SERVICE_UNAVAILABLE`。查询成功但无有效报价仍返回 `200`，模式为 `no_valid_quotes`。
+| 缺规格编号 | 规格不存在 | 服务不可用 | 查询成功，无有效报价 |
+| --- | --- | --- | --- |
+| 400 `VALIDATION_ERROR` | 404 `RESOURCE_NOT_FOUND` | 503 `SERVICE_UNAVAILABLE` | 200 `no_valid_quotes` |
 
 [接口契约](api/openapi.yaml#L608-L625) · [请求字段](api/openapi.yaml#L1442-L1452) · [完整响应样例](api/openapi.yaml#L2825-L2894) · [内部接口](design/internal-interfaces.md) · [算价函数签名与实现](../services/api-server/src/pricing/compare.ts#L28-L69)
 
-## 08 提问
+**[下一步 · 现场提问](#09-现场提问)**　·　[返回导航](#汇报导航)
+
+---
+
+## 09 现场提问
+
+**[返回导航](#汇报导航)**　·　[回看比价接口](#08-比到手价)　·　[完整响应样例](api/openapi.yaml#L2825-L2894)
 
 ### 同一件夹克，换个条件还能比吗？
 
@@ -226,22 +284,11 @@ erDiagram
 | --- | --- |
 | 平台 B 的券怎么处理？ | 可用时 B 159 元排第一。确认不能用或主动不用券时，A 167 元排第一。默认模式下资格未知，B 暂不参与排序。 |
 | 两家店就等于两个平台吗？ | 按有效报价的 `platform` 去重。同一平台两家店仍只算一个平台。 |
+| 一条报价过期了呢？ | 过期报价标记为 `expired`，保留排除原因。只剩一个有效平台时，返回 `single_platform`。 |
 | 这些价格来自实时抓取吗？ | 本例是模拟验收数据。正式比价只接收已核实、未过期且有货的同规格报价，还需核清运费和优惠。 |
 | 哪个接口给谁用？ | 用户点手机界面，客户端按 OpenAPI 调用业务 API。服务端内部调用计算函数，登录身份由外部认证服务核验。 |
 
 [优惠与排序测试](../services/api-server/test/pricing.mjs#L74-L106) · [平台去重测试](../services/api-server/test/pricing.mjs#L118-L132) · [历史快照与核验规则](../data/product-quality.md) · [OpenAPI 全文](api/openapi.yaml)
-
-## 09 课前检查
-
-### 指定规格比价的需求、用例与模型
-
-| 检查项 | 仓库入口 | 核对内容 |
-| --- | --- | --- |
-| 分析规约 v1 | [定稿首页](requirements-analysis.md) · [评审记录](requirements-analysis.md?plain=1#L65) | 第五课规约已定稿，仓库记录教师口头评审通过。 |
-| 分析模型 | [类图](../models/class-diagram.mmd?plain=1) · [状态图](../models/state-diagram.mmd?plain=1) · [试搭](../models/try-on-sequence.mmd?plain=1) · [比价](../models/price-comparison-sequence.mmd?plain=1) · [收货](../models/keep-return-sequence.mmd?plain=1) | 一张类图、一张状态图、三张顺序图，均有可编辑源文件。 |
-| 追溯矩阵 v1 | [UC-01 所在行](requirements-traceability.md#uc-01) · [按类反查](requirements-traceability.md#按分析类反查用例) | 21 条基线用例、21 条用户故事、15 个分析类。 |
-
-**需求**　[FR-01](requirements-srs.md?plain=1#L62) 要求按指定规格比价。**用例**　[UC-01](requirements-traceability.md#uc-01) 核算到手价并区分平台。**模型**　[类图](../models/class-diagram.mmd?plain=1#L48-L60) 与 [顺序图 2A](../models/price-comparison-sequence.mmd?plain=1#L9-L42) 给出规格、报价、比较结果及交互。
 
 ### 设计与评审入口
 
@@ -250,3 +297,21 @@ erDiagram
 **购后延伸**　同键重试沿用原回执，写入失败整笔回滚。留用成功后，原搭配通过候选关联到新衣物。
 
 [留用与退货的异常处理](design/internal-interfaces.md?plain=1#L25-L32) · [并发留用和读回原搭配测试](../services/api-server/test/api.test.mjs#L202-L221)
+
+---
+
+## 课前检查
+
+**[开始汇报](#01-夹克比价)**　·　[返回导航](#汇报导航)
+
+### 指定规格比价的需求、用例与模型
+
+| 检查项 | 仓库入口 | 核对内容 |
+| --- | --- | --- |
+| 分析规约 v1 | [定稿首页](requirements-analysis.md) · [评审记录](requirements-analysis.md?plain=1#L65) | 第五课规约已定稿，仓库记录教师口头评审通过。 |
+| 分析模型 | [模型目录](../models/) · [类图](../models/class-diagram.mmd?plain=1) · [状态图](../models/state-diagram.mmd?plain=1) · [试搭](../models/try-on-sequence.mmd?plain=1) · [比价](../models/price-comparison-sequence.mmd?plain=1) · [收货](../models/keep-return-sequence.mmd?plain=1) | 一张类图、一张状态图、三张顺序图，均有可编辑源文件。 |
+| 追溯矩阵 v1 | [UC-01 所在行](requirements-traceability.md#uc-01) · [按类反查](requirements-traceability.md#按分析类反查用例) | 21 条基线用例、21 条用户故事、15 个分析类。 |
+
+**需求**　[FR-01](requirements-srs.md?plain=1#L62) 要求按指定规格比价。**用例**　[UC-01](requirements-traceability.md#uc-01) 核算到手价并区分平台。**模型**　[类图](../models/class-diagram.mmd?plain=1#L48-L60) 与 [顺序图 2A](../models/price-comparison-sequence.mmd?plain=1#L9-L42) 给出规格、报价、比较结果及交互。
+
+**[开始汇报](#01-夹克比价)**　·　[返回导航](#汇报导航)
