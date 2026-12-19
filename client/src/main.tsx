@@ -7,9 +7,11 @@ import { Mannequin } from './Mannequin';
 import loafers from './assets/loafers.webp';
 import sneakers from './assets/sneakers.webp';
 import './studio.css';
+import { PublicExamples } from './PublicExamples';
 import { PersonalPreview } from './PersonalPreview';
 
 function Studio() {
+  const [examples, setExamples] = useState(false);
   const [pricing, setPricing] = useState(false);
   const [personal, setPersonal] = useState(false);
   const [outfit, setOutfit] = useState(initialOutfit);
@@ -34,6 +36,7 @@ function Studio() {
     setMessage('');
   }
 
+  if (examples) return <PublicExamples onBack={() => setExamples(false)} />;
   if (pricing) return <PriceComparison onBack={() => setPricing(false)} />;
   if (personal) return <PersonalPreview onClose={() => setPersonal(false)} />;
 
@@ -44,7 +47,7 @@ function Studio() {
         <button className="text-button" onClick={() => closet.current?.showModal()}>我的鞋柜</button>
       </header>
       <section className="fitting" aria-labelledby="heading">
-        <div className="heading"><h1 id="heading">试搭间</h1><span>白衬衫 / 原色牛仔</span></div>
+        <div className="heading"><h1 id="heading">试搭间</h1><button className="text-button" onClick={() => setExamples(true)}>公开示例 ›</button></div>
         <div className="scene"><Mannequin outfit={outfit} shoe={current}/></div>
         <p className="locked"><svg width="13" height="15" viewBox="0 0 14 16" fill="none" aria-hidden="true"><rect x="2" y="7" width="10" height="8" rx="2" stroke="currentColor"/><path d="M4 7V5a3 3 0 0 1 6 0v2" stroke="currentColor"/></svg>上装和裤子已锁定</p>
         <div className="selection"><img src={photo(current.id)} alt=""/><div><small>当前鞋履</small><h2>{current.name}</h2></div>
