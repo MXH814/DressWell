@@ -230,6 +230,8 @@ if (!edgeBase || !nestBase) {
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS after_wait,
           pg_advisory_unlock_shared(${lockKey1}::int, ${lockKey2}::int) AS unlocked
       `;
+      // Trigger Prisma's lazy thenable so the query is actually dispatched immediately!
+      void slowReadPromise.then(() => {}, () => {});
 
       // Wait until reader is actually waiting on our advisory lock (guarantees outer snapshot is already taken).
       let waiting = false;
