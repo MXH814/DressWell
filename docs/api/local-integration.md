@@ -42,6 +42,24 @@ CLIENT_DIR=/path/to/DressWell/client BROWSER_CHANNEL=chrome npm run api:selftest
 
 只需要后端时可直接运行 `npm run api:selftest -- --serve`。默认 API 地址为 `http://127.0.0.1:55230/api/v1`，启用 Deno 时通过 `http://127.0.0.1:55232/api/v1` 访问。以启动时打印的地址为准。Supabase 使用 55220–55222，预览页使用 55231。以上地址限同一台电脑使用。
 
+联调 `v0.2` 候选尺码对照与跨平台比价页面（如 [#96](https://github.com/MXH814/DressWell/pull/96) 的 `DW-101` 通勤短夹克）时，可在启动本地服务时开启隔离模拟快照夹具：
+
+```bash
+PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
+```
+
+该模式仅在非生产环境生效，会自动为临时测试账号灌入旧通勤夹克成衣尺寸与 `DW-101`（`黑色 M` 跨平台有效报价、`黑色 L` 单平台有效报价、`灰色 M` 缺货无有效报价）。若需将商品池采集记录或人工复核后的跨平台同款清单同步至标准目录，可使用 `npm run api:catalog-sync`（`--project-pool` 投影未核实历史快照、`--bundle` 幂等同步已核实规格报价）。
+
+### 核验清单的更新规则
+
+`--bundle` 按报价 ID 更新，清单没有涉及的报价保持原样。整批在同一事务提交，任意一条校验失败会撤销本次款式、规格、报价、券资格和商品池标记的写入。
+
+- 已作废 ID 的报价、作废记录和券资格保持不变，计入 `skippedInvalidQuotes`，重新上架使用新的报价 ID。
+- 对本次写入的有效报价，`eligibleUserIds` 和 `ineligibleUserIds` 一起构成完整资格快照，不做增量追加。任一列表省略等价于该列表为空，同一用户不能同时出现于两边。未列出的用户资格未知。有券且资格未知时，默认排除该报价，用户可选无券模式重算。
+- `requirePoolMatch: true` 要求每条报价给出 `poolRef.platform` 和非空的 `poolRef.externalId`，来源平台必须等于报价平台，且组合键能定位已有记录。关闭严格匹配允许独立核验来源，显式指定来源时仍禁止跨平台关联。
+- 分类沿用 [OpenAPI 的 GarmentCategory](openapi.yaml)，连衣裙用 `dress`，其他品类用 `other`。
+- `--project-pool` 仅登记缺失的款式与规格骨架（新规格尺寸固定为空数组 `[]`），不会覆盖已有款式信息或已有规格的成衣尺寸；只有 `--bundle` 显式传入 `measurements`（按 OpenAPI `Measurement` 校验）才会写入或更新规格尺寸，省略 `measurements` 时保留已有已核实尺寸。
+
 ## 客户端需要处理的结果
 
 | 操作 | 页面行为 |
