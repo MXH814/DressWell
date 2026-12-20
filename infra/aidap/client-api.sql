@@ -1,7 +1,9 @@
 -- Service-only transactional RPCs for DressWell 35-operation client API.
 -- Runs as SECURITY INVOKER so existing RLS and privileges apply; only service_role may execute.
--- Keeps User FOR UPDATE row locking, WriteReceipt SHA-256 idempotency, RepeatableRead-equivalent
--- single-statement consistency, and multi-table atomicity inside PostgreSQL.
+-- Read operations live in STABLE `dresswell_api_read` (single snapshot across every statement in
+-- the function under PostgreSQL READ COMMITTED, plus single-SQL CTE pagination).
+-- Write operations live in VOLATILE `dresswell_api_call` with User FOR UPDATE row locking,
+-- WriteReceipt SHA-256 idempotency, and multi-table atomicity inside PostgreSQL.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.dresswell_err(
@@ -339,14 +341,316 @@ BEGIN
 END
 $$;
 
--- Main single-transaction dispatcher for all client API DB operations.
--- Serializes owner writes with SELECT ... FOR UPDATE on User + WriteReceipt idempotency.
+-- Read-only STABLE dispatcher: PostgreSQL reuses the calling query's single snapshot across
+-- all statements inside a STABLE function, preventing count/items or parent/child snapshot skew
+-- under READ COMMITTED. Paginated queries also compute total + items within a single SQL CTE.
+CREATE OR REPLACE FUNCTION public.dresswell_api_read(
+  p_op text,
+  p_actor jsonb,
+  p_input jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_user_id text := p_actor->>'userId';
+  v_evidence_mode text := coalesce(p_input->>'evidenceMode', 'verified_snapshot');
+  v_path jsonb := coalesce(p_input->'path', '{}'::jsonb);
+  v_query jsonb := coalesce(p_input->'query', '{}'::jsonb);
+  v_body jsonb := coalesce(p_input->'body', '{}'::jsonb);
+  v_limit int := coalesce((v_query->>'limit')::int, 20);
+  v_offset int := coalesce((v_query->>'offset')::int, 0);
+  v_asset public."ImageAsset"%ROWTYPE;
+  v_item public."WardrobeItem"%ROWTYPE;
+  v_cand public."PurchaseCandidate"%ROWTYPE;
+  v_variant public."ProductVariant"%ROWTYPE;
+  v_product public."CatalogProduct"%ROWTYPE;
+  v_quote public."PriceQuote"%ROWTYPE;
+  v_outfit jsonb;
+  v_resolved jsonb;
+  v_items jsonb;
+  v_total int;
+  v_hist jsonb;
+  v_now timestamptz := now();
+BEGIN
+  IF p_op = 'getAssetForUpload' THEN
+    SELECT * INTO v_asset FROM public."ImageAsset"
+    WHERE id = v_path->>'assetId' AND "ownerUserId" = v_user_id AND "deletedAt" IS NULL;
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'id', v_asset.id, 'objectKey', v_asset."objectKey", 'mimeType', v_asset."mimeType",
+      'sizeBytes', v_asset."sizeBytes", 'uploadStatus', v_asset."uploadStatus", 'bucketName', v_asset."bucketName"
+    ));
+
+  ELSIF p_op = 'listWardrobeItems' THEN
+    WITH matched AS (
+      SELECT * FROM public."WardrobeItem"
+      WHERE "userId" = v_user_id
+        AND status = coalesce(v_query->>'status', 'active')
+        AND (v_query->>'category' IS NULL OR category = v_query->>'category')
+        AND (v_query->>'wearability' IS NULL OR wearability = v_query->>'wearability')
+    ),
+    paged AS (
+      SELECT public.dresswell_item_view(r) AS view_row
+      FROM matched r
+      ORDER BY r."createdAt" DESC, r.id DESC
+      LIMIT v_limit OFFSET v_offset
+    )
+    SELECT (SELECT count(*)::int FROM matched),
+           coalesce((SELECT jsonb_agg(view_row) FROM paged), '[]'::jsonb)
+    INTO v_total, v_items;
+    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
+
+  ELSIF p_op = 'getWardrobeItem' THEN
+    SELECT * INTO v_item FROM public."WardrobeItem"
+    WHERE "userId" = v_user_id AND id = v_path->>'itemId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    RETURN public.dresswell_ok(public.dresswell_item_view(v_item));
+
+  ELSIF p_op = 'getWardrobeMeasurements' THEN
+    SELECT * INTO v_item FROM public."WardrobeItem"
+    WHERE "userId" = v_user_id AND id = v_path->>'itemId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    RETURN public.dresswell_ok(jsonb_build_object('items', coalesce(v_item.measurements, '[]'::jsonb)));
+
+  ELSIF p_op = 'suggestOutfitContext' THEN
+    v_resolved := public.dresswell_resolve_slots(v_user_id, v_body->'slots');
+    IF NOT coalesce((v_resolved->>'ok')::boolean, false) THEN
+      RETURN v_resolved;
+    END IF;
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'id', r.id, 'title', r.title, 'category', r.category, 'color', r.color, 'size', r.size,
+      'sceneTags', to_jsonb(coalesce(r."sceneTags", ARRAY[]::text[])),
+      'status', r.status, 'wearability', r.wearability, 'primaryAssetId', r."primaryAssetId"
+    )), '[]'::jsonb) INTO v_items
+    FROM (
+      SELECT id, title, category, color, size, "sceneTags", status, wearability, "primaryAssetId"
+      FROM public."WardrobeItem"
+      WHERE "userId" = v_user_id AND status = 'active' AND wearability = 'wearable'
+        AND (
+          CASE WHEN v_body->>'replacePosition' IS NOT NULL
+            THEN category = v_body->>'replacePosition'
+            ELSE category <> 'other'
+          END
+        )
+        AND NOT (id = ANY(ARRAY(SELECT jsonb_array_elements_text(v_resolved->'data'->'physicalIds'))))
+      ORDER BY "createdAt" DESC, id DESC
+    ) r;
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'slots', v_resolved->'data'->'slots',
+      'candidates', v_items
+    ));
+
+  ELSIF p_op = 'listOutfits' THEN
+    WITH matched AS (
+      SELECT * FROM public."Outfit" WHERE "userId" = v_user_id
+    ),
+    paged AS (
+      SELECT jsonb_build_object(
+        'outfitId', o.id,
+        'occasion', o.occasion,
+        'version', o.version,
+        'savedAt', public.dresswell_iso(o."savedAt"),
+        'updatedAt', public.dresswell_iso(o."updatedAt"),
+        'previews', coalesce((
+          SELECT jsonb_agg(public.dresswell_image_ref(a."assetId"))
+          FROM (
+            SELECT s."assetId" FROM public."OutfitSlot" s
+            WHERE s."userId" = o."userId" AND s."outfitId" = o.id AND s."assetId" IS NOT NULL
+            ORDER BY s.ordinal ASC LIMIT 3
+          ) a
+        ), '[]'::jsonb)
+      ) AS view_row
+      FROM matched o
+      ORDER BY o."savedAt" DESC, o.id DESC
+      LIMIT v_limit OFFSET v_offset
+    )
+    SELECT (SELECT count(*)::int FROM matched),
+           coalesce((SELECT jsonb_agg(view_row) FROM paged), '[]'::jsonb)
+    INTO v_total, v_items;
+    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
+
+  ELSIF p_op = 'getOutfit' THEN
+    v_outfit := public.dresswell_outfit_detail(v_user_id, v_path->>'outfitId');
+    IF v_outfit IS NULL THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    RETURN public.dresswell_ok(v_outfit);
+
+  ELSIF p_op = 'listOutfitFeedback' THEN
+    PERFORM 1 FROM public."Outfit" WHERE id = v_path->>'outfitId' AND "userId" = v_user_id;
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    WITH matched AS (
+      SELECT * FROM public."TryOnFeedback" WHERE "outfitId" = v_path->>'outfitId'
+    ),
+    paged AS (
+      SELECT jsonb_build_object(
+        'feedbackId', f.id, 'outfitId', f."outfitId", 'outfitVersion', f."outfitVersion",
+        'text', f.text, 'items', f.items, 'createdAt', public.dresswell_iso(f."createdAt")
+      ) AS view_row
+      FROM matched f
+      ORDER BY f."createdAt" DESC, f.id DESC
+      LIMIT v_limit OFFSET v_offset
+    )
+    SELECT (SELECT count(*)::int FROM matched),
+           coalesce((SELECT jsonb_agg(view_row) FROM paged), '[]'::jsonb)
+    INTO v_total, v_items;
+    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
+
+  ELSIF p_op = 'listCandidates' THEN
+    WITH matched AS (
+      SELECT * FROM public."PurchaseCandidate"
+      WHERE "userId" = v_user_id AND (v_query->>'state' IS NULL OR state = v_query->>'state')
+    ),
+    paged AS (
+      SELECT public.dresswell_candidate_view(c) AS view_row
+      FROM matched c
+      ORDER BY c."createdAt" DESC, c.id DESC
+      LIMIT v_limit OFFSET v_offset
+    )
+    SELECT (SELECT count(*)::int FROM matched),
+           coalesce((SELECT jsonb_agg(view_row) FROM paged), '[]'::jsonb)
+    INTO v_total, v_items;
+    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
+
+  ELSIF p_op = 'getCandidate' THEN
+    SELECT * INTO v_cand FROM public."PurchaseCandidate"
+    WHERE "userId" = v_user_id AND id = v_path->>'candidateId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    RETURN public.dresswell_ok(public.dresswell_candidate_view(v_cand));
+
+  ELSIF p_op = 'findProductsByStyleCode' THEN
+    WITH matched AS (
+      SELECT * FROM public."CatalogProduct"
+      WHERE "styleCode" = v_query->>'styleCode'
+        AND (v_query->>'brand' IS NULL OR brand = v_query->>'brand')
+    ),
+    paged AS (
+      SELECT jsonb_build_object(
+        'productId', p.id, 'styleCode', p."styleCode", 'title', p.title,
+        'category', p.category, 'brand', p.brand
+      ) AS view_row
+      FROM matched p
+      ORDER BY p.id ASC
+      LIMIT v_limit OFFSET v_offset
+    )
+    SELECT (SELECT count(*)::int FROM matched),
+           coalesce((SELECT jsonb_agg(view_row) FROM paged), '[]'::jsonb)
+    INTO v_total, v_items;
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'styleCode', v_query->>'styleCode', 'items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset
+    ));
+
+  ELSIF p_op = 'getProduct' THEN
+    SELECT * INTO v_product FROM public."CatalogProduct" WHERE id = v_path->>'productId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'variantId', v.id, 'color', v.color, 'size', v.size
+    ) ORDER BY v.id ASC), '[]'::jsonb) INTO v_items
+    FROM public."ProductVariant" v WHERE v."productId" = v_product.id;
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'productId', v_product.id, 'styleCode', v_product."styleCode", 'title', v_product.title,
+      'category', v_product.category, 'brand', v_product.brand, 'variants', v_items
+    ));
+
+  ELSIF p_op = 'compareSizesContext' THEN
+    SELECT * INTO v_item FROM public."WardrobeItem"
+    WHERE "userId" = v_user_id AND id = v_body->>'itemId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    SELECT * INTO v_variant FROM public."ProductVariant" WHERE id = v_body->>'variantId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'itemMeasurements', coalesce(v_item.measurements, '[]'::jsonb),
+      'variantMeasurements', coalesce(v_variant.measurements, '[]'::jsonb)
+    ));
+
+  ELSIF p_op = 'comparePricesContext' THEN
+    SELECT * INTO v_variant FROM public."ProductVariant" WHERE id = v_body->>'variantId';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'id', q.id,
+      'productId', q."productId",
+      'variantId', q."variantId",
+      'platform', q.platform,
+      'shopName', q."shopName",
+      'sourceUrl', q."sourceUrl",
+      'listPriceMinor', CASE WHEN q."listPriceMinor" IS NULL THEN NULL ELSE q."listPriceMinor"::text END,
+      'shippingMinor', CASE WHEN q."shippingMinor" IS NULL THEN NULL ELSE q."shippingMinor"::text END,
+      'couponMinor', CASE WHEN q."couponMinor" IS NULL THEN NULL ELSE q."couponMinor"::text END,
+      'couponCondition', q."couponCondition",
+      'inventory', q.inventory,
+      'status', q.status,
+      'evidence', q.evidence,
+      'verifiedAt', public.dresswell_iso(q."verifiedAt"),
+      'validUntil', public.dresswell_iso(q."validUntil"),
+      'eligibility', coalesce((
+        SELECT jsonb_agg(jsonb_build_object('eligible', ce.eligible))
+        FROM public."CouponEligibility" ce
+        WHERE ce."quoteId" = q.id AND ce."userId" = v_user_id AND ce."validUntil" > v_now
+      ), '[]'::jsonb)
+    ) ORDER BY q.id ASC), '[]'::jsonb) INTO v_items
+    FROM public."PriceQuote" q
+    WHERE q."productId" = v_variant."productId"
+      AND (
+        (v_evidence_mode = 'acceptance_fixture' AND q.evidence = 'simulated')
+        OR (v_evidence_mode <> 'acceptance_fixture' AND q.evidence IN ('verified', 'historical'))
+      );
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'now', public.dresswell_iso(v_now),
+      'quotes', v_items
+    ));
+
+  ELSIF p_op = 'getQuoteForMaintenance' THEN
+    SELECT * INTO v_quote FROM public."PriceQuote"
+    WHERE id = v_path->>'quoteId'
+      AND (
+        (v_evidence_mode = 'acceptance_fixture' AND evidence = 'simulated')
+        OR (v_evidence_mode <> 'acceptance_fixture' AND evidence IN ('verified', 'historical'))
+      );
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
+    END IF;
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'changeId', h.id, 'fromStatus', 'active', 'toStatus', 'invalid',
+      'reason', h.reason, 'changedAt', public.dresswell_iso(h."changedAt")
+    ) ORDER BY h."changedAt" ASC), '[]'::jsonb) INTO v_hist
+    FROM public."QuoteStatusChange" h WHERE h."quoteId" = v_quote.id;
+    RETURN public.dresswell_ok(jsonb_build_object(
+      'quote', public.dresswell_quote_snapshot(v_quote),
+      'history', v_hist
+    ));
+
+  ELSE
+    RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '未找到该资源。');
+  END IF;
+END
+$$;
+
+-- Write-only VOLATILE dispatcher: serializes owner writes with SELECT ... FOR UPDATE on User
+-- and persists WriteReceipt idempotency records inside the same transaction.
 CREATE OR REPLACE FUNCTION public.dresswell_api_call(
   p_op text,
   p_actor jsonb,
   p_input jsonb
 ) RETURNS jsonb
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   v_user_id text := p_actor->>'userId';
@@ -359,17 +663,7 @@ DECLARE
   v_bucket text := coalesce(p_input->>'bucket', 'dresswell-user-photos');
   v_evidence_mode text := coalesce(p_input->>'evidenceMode', 'verified_snapshot');
   v_path jsonb := coalesce(p_input->'path', '{}'::jsonb);
-  v_query jsonb := coalesce(p_input->'query', '{}'::jsonb);
   v_body jsonb := coalesce(p_input->'body', '{}'::jsonb);
-  v_limit int := coalesce((v_query->>'limit')::int, 20);
-  v_offset int := coalesce((v_query->>'offset')::int, 0);
-  v_is_write boolean := p_op IN (
-    'createImageUpload', 'completeImageUpload',
-    'createWardrobeItem', 'updateWardrobeItem', 'putWardrobeMeasurements',
-    'saveOutfit', 'updateOutfitSlot', 'createOutfitFeedback',
-    'createCandidate', 'updateCandidate', 'markCandidatePurchased', 'keepCandidate', 'returnCandidate',
-    'invalidateQuote'
-  );
   v_locked_uid text;
   v_result jsonb;
   v_id text;
@@ -381,9 +675,6 @@ DECLARE
   v_outfit jsonb;
   v_resolved jsonb;
   v_slots jsonb;
-  v_slot jsonb;
-  v_total int;
-  v_items jsonb;
   v_source_url text;
   v_screenshot_id text;
   v_title text;
@@ -404,10 +695,9 @@ DECLARE
   v_quote public."PriceQuote"%ROWTYPE;
   v_hist jsonb;
   v_updated int;
-  v_now timestamptz := clock_timestamp();
 BEGIN
   -- Owner row lock & idempotency receipt check for write operations
-  IF v_is_write AND p_op <> 'completeImageUpload' THEN
+  IF p_op <> 'completeImageUpload' THEN
     SELECT id INTO v_locked_uid
     FROM public."User"
     WHERE id = v_user_id AND role = v_role AND status = 'active'
@@ -444,17 +734,6 @@ BEGIN
     );
     v_result := jsonb_build_object('assetId', v_id);
 
-  ELSIF p_op = 'getAssetForUpload' THEN
-    SELECT * INTO v_asset FROM public."ImageAsset"
-    WHERE id = v_path->>'assetId' AND "ownerUserId" = v_user_id AND "deletedAt" IS NULL;
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'id', v_asset.id, 'objectKey', v_asset."objectKey", 'mimeType', v_asset."mimeType",
-      'sizeBytes', v_asset."sizeBytes", 'uploadStatus', v_asset."uploadStatus", 'bucketName', v_asset."bucketName"
-    ));
-
   ELSIF p_op = 'completeImageUpload' THEN
     SELECT * INTO v_asset FROM public."ImageAsset"
     WHERE id = v_path->>'assetId' AND "ownerUserId" = v_user_id
@@ -474,34 +753,6 @@ BEGIN
     ));
 
   -- ======================== WARDROBE ========================
-  ELSIF p_op = 'listWardrobeItems' THEN
-    SELECT count(*)::int INTO v_total
-    FROM public."WardrobeItem"
-    WHERE "userId" = v_user_id
-      AND status = coalesce(v_query->>'status', 'active')
-      AND (v_query->>'category' IS NULL OR category = v_query->>'category')
-      AND (v_query->>'wearability' IS NULL OR wearability = v_query->>'wearability');
-
-    SELECT coalesce(jsonb_agg(public.dresswell_item_view(r)), '[]'::jsonb) INTO v_items
-    FROM (
-      SELECT * FROM public."WardrobeItem"
-      WHERE "userId" = v_user_id
-        AND status = coalesce(v_query->>'status', 'active')
-        AND (v_query->>'category' IS NULL OR category = v_query->>'category')
-        AND (v_query->>'wearability' IS NULL OR wearability = v_query->>'wearability')
-      ORDER BY "createdAt" DESC, id DESC
-      LIMIT v_limit OFFSET v_offset
-    ) r;
-    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
-
-  ELSIF p_op = 'getWardrobeItem' THEN
-    SELECT * INTO v_item FROM public."WardrobeItem"
-    WHERE "userId" = v_user_id AND id = v_path->>'itemId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    RETURN public.dresswell_ok(public.dresswell_item_view(v_item));
-
   ELSIF p_op = 'createWardrobeItem' THEN
     IF v_body->>'primaryAssetId' IS NOT NULL THEN
       SELECT * INTO v_asset FROM public."ImageAsset"
@@ -568,14 +819,6 @@ BEGIN
     RETURNING * INTO v_item;
     v_result := public.dresswell_item_view(v_item);
 
-  ELSIF p_op = 'getWardrobeMeasurements' THEN
-    SELECT * INTO v_item FROM public."WardrobeItem"
-    WHERE "userId" = v_user_id AND id = v_path->>'itemId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    RETURN public.dresswell_ok(jsonb_build_object('items', coalesce(v_item.measurements, '[]'::jsonb)));
-
   ELSIF p_op = 'putWardrobeMeasurements' THEN
     SELECT * INTO v_item FROM public."WardrobeItem"
     WHERE "userId" = v_user_id AND id = v_path->>'itemId';
@@ -588,34 +831,6 @@ BEGIN
     v_result := jsonb_build_object('items', coalesce(v_body->'items', '[]'::jsonb));
 
   -- ======================== OUTFITS ========================
-  ELSIF p_op = 'suggestOutfitContext' THEN
-    v_resolved := public.dresswell_resolve_slots(v_user_id, v_body->'slots');
-    IF NOT coalesce((v_resolved->>'ok')::boolean, false) THEN
-      RETURN v_resolved;
-    END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'id', r.id, 'title', r.title, 'category', r.category, 'color', r.color, 'size', r.size,
-      'sceneTags', to_jsonb(coalesce(r."sceneTags", ARRAY[]::text[])),
-      'status', r.status, 'wearability', r.wearability, 'primaryAssetId', r."primaryAssetId"
-    )), '[]'::jsonb) INTO v_items
-    FROM (
-      SELECT id, title, category, color, size, "sceneTags", status, wearability, "primaryAssetId"
-      FROM public."WardrobeItem"
-      WHERE "userId" = v_user_id AND status = 'active' AND wearability = 'wearable'
-        AND (
-          CASE WHEN v_body->>'replacePosition' IS NOT NULL
-            THEN category = v_body->>'replacePosition'
-            ELSE category <> 'other'
-          END
-        )
-        AND NOT (id = ANY(ARRAY(SELECT jsonb_array_elements_text(v_resolved->'data'->'physicalIds'))))
-      ORDER BY "createdAt" DESC, id DESC
-    ) r;
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'slots', v_resolved->'data'->'slots',
-      'candidates', v_items
-    ));
-
   ELSIF p_op = 'saveOutfit' THEN
     v_resolved := public.dresswell_resolve_slots(v_user_id, v_body->'slots');
     IF NOT coalesce((v_resolved->>'ok')::boolean, false) THEN
@@ -640,38 +855,6 @@ BEGIN
            CASE WHEN s->'image' IS NOT NULL AND jsonb_typeof(s->'image') = 'object' THEN s->'image'->>'assetId' ELSE NULL END
     FROM jsonb_array_elements(v_slots) WITH ORDINALITY AS t(s, idx);
     v_result := public.dresswell_outfit_detail(v_user_id, v_id);
-
-  ELSIF p_op = 'listOutfits' THEN
-    SELECT count(*)::int INTO v_total FROM public."Outfit" WHERE "userId" = v_user_id;
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'outfitId', o.id,
-      'occasion', o.occasion,
-      'version', o.version,
-      'savedAt', public.dresswell_iso(o."savedAt"),
-      'updatedAt', public.dresswell_iso(o."updatedAt"),
-      'previews', coalesce((
-        SELECT jsonb_agg(public.dresswell_image_ref(a."assetId"))
-        FROM (
-          SELECT s."assetId" FROM public."OutfitSlot" s
-          WHERE s."userId" = o."userId" AND s."outfitId" = o.id AND s."assetId" IS NOT NULL
-          ORDER BY s.ordinal ASC LIMIT 3
-        ) a
-      ), '[]'::jsonb)
-    )), '[]'::jsonb) INTO v_items
-    FROM (
-      SELECT * FROM public."Outfit"
-      WHERE "userId" = v_user_id
-      ORDER BY "savedAt" DESC, id DESC
-      LIMIT v_limit OFFSET v_offset
-    ) o;
-    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
-
-  ELSIF p_op = 'getOutfit' THEN
-    v_outfit := public.dresswell_outfit_detail(v_user_id, v_path->>'outfitId');
-    IF v_outfit IS NULL THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    RETURN public.dresswell_ok(v_outfit);
 
   ELSIF p_op = 'updateOutfitSlot' THEN
     v_outfit := public.dresswell_outfit_detail(v_user_id, v_path->>'outfitId');
@@ -761,46 +944,7 @@ BEGIN
       'text', v_fb.text, 'items', v_fb.items, 'createdAt', public.dresswell_iso(v_fb."createdAt")
     );
 
-  ELSIF p_op = 'listOutfitFeedback' THEN
-    PERFORM 1 FROM public."Outfit" WHERE id = v_path->>'outfitId' AND "userId" = v_user_id;
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    SELECT count(*)::int INTO v_total FROM public."TryOnFeedback" WHERE "outfitId" = v_path->>'outfitId';
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'feedbackId', f.id, 'outfitId', f."outfitId", 'outfitVersion', f."outfitVersion",
-      'text', f.text, 'items', f.items, 'createdAt', public.dresswell_iso(f."createdAt")
-    )), '[]'::jsonb) INTO v_items
-    FROM (
-      SELECT * FROM public."TryOnFeedback"
-      WHERE "outfitId" = v_path->>'outfitId'
-      ORDER BY "createdAt" DESC, id DESC
-      LIMIT v_limit OFFSET v_offset
-    ) f;
-    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
-
   -- ======================== CANDIDATES ========================
-  ELSIF p_op = 'listCandidates' THEN
-    SELECT count(*)::int INTO v_total
-    FROM public."PurchaseCandidate"
-    WHERE "userId" = v_user_id AND (v_query->>'state' IS NULL OR state = v_query->>'state');
-    SELECT coalesce(jsonb_agg(public.dresswell_candidate_view(c)), '[]'::jsonb) INTO v_items
-    FROM (
-      SELECT * FROM public."PurchaseCandidate"
-      WHERE "userId" = v_user_id AND (v_query->>'state' IS NULL OR state = v_query->>'state')
-      ORDER BY "createdAt" DESC, id DESC
-      LIMIT v_limit OFFSET v_offset
-    ) c;
-    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
-
-  ELSIF p_op = 'getCandidate' THEN
-    SELECT * INTO v_cand FROM public."PurchaseCandidate"
-    WHERE "userId" = v_user_id AND id = v_path->>'candidateId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    RETURN public.dresswell_ok(public.dresswell_candidate_view(v_cand));
-
   ELSIF p_op IN ('createCandidate', 'updateCandidate') THEN
     IF p_op = 'updateCandidate' THEN
       SELECT * INTO v_cand FROM public."PurchaseCandidate"
@@ -966,114 +1110,7 @@ BEGIN
       'wardrobeItem', CASE WHEN v_cand."linkedWardrobeItemId" IS NOT NULL THEN public.dresswell_item_view(v_item) ELSE NULL END
     );
 
-  -- ======================== CATALOG & PRICING ========================
-  ELSIF p_op = 'findProductsByStyleCode' THEN
-    SELECT count(*)::int INTO v_total
-    FROM public."CatalogProduct"
-    WHERE "styleCode" = v_query->>'styleCode'
-      AND (v_query->>'brand' IS NULL OR brand = v_query->>'brand');
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'productId', p.id, 'styleCode', p."styleCode", 'title', p.title,
-      'category', p.category, 'brand', p.brand
-    )), '[]'::jsonb) INTO v_items
-    FROM (
-      SELECT * FROM public."CatalogProduct"
-      WHERE "styleCode" = v_query->>'styleCode'
-        AND (v_query->>'brand' IS NULL OR brand = v_query->>'brand')
-      ORDER BY id ASC
-      LIMIT v_limit OFFSET v_offset
-    ) p;
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'styleCode', v_query->>'styleCode', 'items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset
-    ));
-
-  ELSIF p_op = 'getProduct' THEN
-    SELECT * INTO v_product FROM public."CatalogProduct" WHERE id = v_path->>'productId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'variantId', v.id, 'color', v.color, 'size', v.size
-    ) ORDER BY v.id ASC), '[]'::jsonb) INTO v_items
-    FROM public."ProductVariant" v WHERE v."productId" = v_product.id;
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'productId', v_product.id, 'styleCode', v_product."styleCode", 'title', v_product.title,
-      'category', v_product.category, 'brand', v_product.brand, 'variants', v_items
-    ));
-
-  ELSIF p_op = 'compareSizesContext' THEN
-    SELECT * INTO v_item FROM public."WardrobeItem"
-    WHERE "userId" = v_user_id AND id = v_body->>'itemId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    SELECT * INTO v_variant FROM public."ProductVariant" WHERE id = v_body->>'variantId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'itemMeasurements', coalesce(v_item.measurements, '[]'::jsonb),
-      'variantMeasurements', coalesce(v_variant.measurements, '[]'::jsonb)
-    ));
-
-  ELSIF p_op = 'comparePricesContext' THEN
-    SELECT * INTO v_variant FROM public."ProductVariant" WHERE id = v_body->>'variantId';
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'id', q.id,
-      'productId', q."productId",
-      'variantId', q."variantId",
-      'platform', q.platform,
-      'shopName', q."shopName",
-      'sourceUrl', q."sourceUrl",
-      'listPriceMinor', CASE WHEN q."listPriceMinor" IS NULL THEN NULL ELSE q."listPriceMinor"::text END,
-      'shippingMinor', CASE WHEN q."shippingMinor" IS NULL THEN NULL ELSE q."shippingMinor"::text END,
-      'couponMinor', CASE WHEN q."couponMinor" IS NULL THEN NULL ELSE q."couponMinor"::text END,
-      'couponCondition', q."couponCondition",
-      'inventory', q.inventory,
-      'status', q.status,
-      'evidence', q.evidence,
-      'verifiedAt', public.dresswell_iso(q."verifiedAt"),
-      'validUntil', public.dresswell_iso(q."validUntil"),
-      'eligibility', coalesce((
-        SELECT jsonb_agg(jsonb_build_object('eligible', ce.eligible))
-        FROM public."CouponEligibility" ce
-        WHERE ce."quoteId" = q.id AND ce."userId" = v_user_id AND ce."validUntil" > v_now
-      ), '[]'::jsonb)
-    ) ORDER BY q.id ASC), '[]'::jsonb) INTO v_items
-    FROM public."PriceQuote" q
-    WHERE q."productId" = v_variant."productId"
-      AND (
-        (v_evidence_mode = 'acceptance_fixture' AND q.evidence = 'simulated')
-        OR (v_evidence_mode <> 'acceptance_fixture' AND q.evidence IN ('verified', 'historical'))
-      );
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'now', public.dresswell_iso(v_now),
-      'quotes', v_items
-    ));
-
-  ELSIF p_op = 'getQuoteForMaintenance' THEN
-    SELECT * INTO v_quote FROM public."PriceQuote"
-    WHERE id = v_path->>'quoteId'
-      AND (
-        (v_evidence_mode = 'acceptance_fixture' AND evidence = 'simulated')
-        OR (v_evidence_mode <> 'acceptance_fixture' AND evidence IN ('verified', 'historical'))
-      );
-    IF NOT FOUND THEN
-      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '资源不存在或不可访问。');
-    END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'changeId', h.id, 'fromStatus', 'active', 'toStatus', 'invalid',
-      'reason', h.reason, 'changedAt', public.dresswell_iso(h."changedAt")
-    ) ORDER BY h."changedAt" ASC), '[]'::jsonb) INTO v_hist
-    FROM public."QuoteStatusChange" h WHERE h."quoteId" = v_quote.id;
-    RETURN public.dresswell_ok(jsonb_build_object(
-      'quote', public.dresswell_quote_snapshot(v_quote),
-      'history', v_hist
-    ));
-
+  -- ======================== QUOTE MAINTENANCE ========================
   ELSIF p_op = 'invalidateQuote' THEN
     UPDATE public."PriceQuote"
     SET status = 'invalid'
@@ -1112,7 +1149,7 @@ BEGIN
   END IF;
 
   -- Persist WriteReceipt for keyed writes inside the same transaction
-  IF v_is_write AND p_op <> 'completeImageUpload' AND v_key IS NOT NULL THEN
+  IF p_op <> 'completeImageUpload' AND v_key IS NOT NULL THEN
     INSERT INTO public."WriteReceipt" ("userId", operation, key, fingerprint, result)
     VALUES (v_user_id, p_op, v_key, v_fp, v_result);
   END IF;
@@ -1132,6 +1169,7 @@ REVOKE ALL ON FUNCTION
   public.dresswell_item_availability(text, text),
   public.dresswell_outfit_detail(text, text),
   public.dresswell_resolve_slots(text, jsonb),
+  public.dresswell_api_read(text, jsonb, jsonb),
   public.dresswell_api_call(text, jsonb, jsonb)
 FROM PUBLIC, anon, authenticated;
 
@@ -1146,6 +1184,7 @@ GRANT EXECUTE ON FUNCTION
   public.dresswell_item_availability(text, text),
   public.dresswell_outfit_detail(text, text),
   public.dresswell_resolve_slots(text, jsonb),
+  public.dresswell_api_read(text, jsonb, jsonb),
   public.dresswell_api_call(text, jsonb, jsonb)
 TO service_role;
 

@@ -38,7 +38,11 @@ elif [[ -f "$ROOT_DIR/services/api-server/package.json" ]]; then
   fi
   aidap_validate_upstream "${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
 fi
-echo "Deployment mode: $DEPLOY_MODE (runtime: ${UPSTREAM_API_BASE_URL:+external-upstream}${UPSTREAM_API_BASE_URL:-aidap-edge-native})"
+RUNTIME_LABEL="aidap-edge-native"
+if [[ -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
+  RUNTIME_LABEL="external-upstream"
+fi
+echo "Deployment mode: $DEPLOY_MODE (runtime: $RUNTIME_LABEL)"
 
 if ! ve sts GetCallerIdentity "${VE_FLAGS[@]}" >/dev/null 2>&1; then
   # Fall back to active default profile (e.g. local `dresswell` console-login)
@@ -299,12 +303,24 @@ export CHAT_MODEL_NAME="${CHAT_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
 export CHAT_MODEL_API_KEY="${CHAT_MODEL_API_KEY:-$AI_GW_KEY}"
 
 # ============================================================================
-# 5. Optional External Compute Deployment (skipped in Pure AIDAP Edge Mode)
+# 5. Optional Managed veFaaS Deployment (opt-in via DEPLOY_VEFAAS_API=true)
 # ============================================================================
 log "5/8 Checking API Compute Runtime Mode..."
 
-if [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" && -f "$ROOT_DIR/services/api-server/dist/src/main.js" && "$(uname -s)" == Linux ]]; then
-  echo "  External UPSTREAM_API_BASE_URL configured; syncing optional veFaaS upstream..."
+DEPLOY_VEFAAS_API="${DEPLOY_VEFAAS_API:-false}"
+if [[ "$DEPLOY_VEFAAS_API" == "true" ]]; then
+  if [[ -z "${UPSTREAM_API_BASE_URL:-}" ]]; then
+    echo "::error::DEPLOY_VEFAAS_API=true requires a valid UPSTREAM_API_BASE_URL." >&2
+    exit 1
+  fi
+  if [[ "$(uname -s)" != Linux || ! -f "$ROOT_DIR/services/api-server/dist/src/main.js" ]]; then
+    echo "::error::DEPLOY_VEFAAS_API=true requires a built Linux API bundle." >&2
+    exit 1
+  fi
+fi
+
+if aidap_should_deploy_vefaas "$DEPLOY_MODE" "${UPSTREAM_API_BASE_URL:-}" "$DEPLOY_VEFAAS_API" "$(uname -s)" "$ROOT_DIR/services/api-server/dist/src/main.js"; then
+  echo "  DEPLOY_VEFAAS_API=true; syncing managed veFaaS upstream..."
   if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; then
     VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" --yes >/dev/null
   fi
@@ -372,6 +388,8 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
   echo "  Released veFaaS function: $FUNC_ID"
 
   rm -rf "$STAGE_DIR" "$ZIP_PATH"
+elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
+  echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
 elif [[ "$DEPLOY_MODE" == full ]]; then
   echo "  Pure AIDAP Edge mode active: 35 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else

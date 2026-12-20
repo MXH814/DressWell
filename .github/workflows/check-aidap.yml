@@ -161,6 +161,9 @@ jobs:
           export API_SERVER_HOST=127.0.0.1 API_SERVER_PORT=55230 DRESSWELL_TEST_ISOLATED=1
           npm run api:test
 
+          # Verify generated Edge contract stays in sync with docs/api/openapi.yaml
+          node supabase/functions/api-proxy/generate-contract.mjs --check
+
           # Run the full 35-operation HTTP contract suite directly against the pure AIDAP Edge Function
           # (no NestJS upstream) in both acceptance_fixture and default verified_snapshot modes.
           PRICE_EVIDENCE_MODE=acceptance_fixture deno run --allow-env --allow-net \
@@ -175,8 +178,22 @@ jobs:
             cat "$scratch/edge-fixture.log"
             exit 1
           fi
-          kill "$proxy_pid" 2>/dev/null || true
-          wait "$proxy_pid" 2>/dev/null || true
+
+          # Run direct NestJS vs Edge parity suite (pricing zero-coupon, OpenAPI boundaries, STABLE snapshot consistency).
+          PRICE_EVIDENCE_MODE=acceptance_fixture node services/api-server/dist/src/main.js >"$scratch/api-parity.log" 2>&1 &
+          api_pid=$!
+          if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
+            --retry-delay 1 http://127.0.0.1:55230/api/v1/health/ready >/dev/null ||
+            ! DRESSWELL_EDGE_API_BASE_URL=http://127.0.0.1:8000/api/v1 \
+              DRESSWELL_NEST_API_BASE_URL=http://127.0.0.1:55230/api/v1 \
+              node --test --test-concurrency=1 services/api-server/test/edge-parity.test.mjs; then
+            cat "$scratch/api-parity.log"
+            cat "$scratch/edge-fixture.log"
+            exit 1
+          fi
+          kill "$api_pid" "$proxy_pid" 2>/dev/null || true
+          wait "$api_pid" "$proxy_pid" 2>/dev/null || true
+          api_pid=
           proxy_pid=
 
           deno run --allow-env --allow-net \

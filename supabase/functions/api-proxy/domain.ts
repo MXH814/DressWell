@@ -162,23 +162,15 @@ function discountOf(
   couponMinor: bigint | null,
   mode: "eligible_only" | "exclude_coupons",
 ): ["not_applicable" | "eligible" | "ineligible" | "unknown", bigint | null] {
-  if (couponMinor === 0n && !row.couponCondition) {
+  if (mode === "exclude_coupons" || couponMinor === 0n) {
     return ["not_applicable", 0n];
   }
   const eligible = row.eligibility[0]?.eligible;
-  const status =
-    eligible === true
-      ? "eligible"
-      : eligible === false
-        ? "ineligible"
-        : "unknown";
-  if (mode === "exclude_coupons" || status === "ineligible") {
-    return [status, 0n];
+  if (eligible === false) return ["ineligible", 0n];
+  if (eligible === true && couponMinor !== null) {
+    return ["eligible", couponMinor];
   }
-  if (status === "eligible" && couponMinor !== null) {
-    return [status, couponMinor];
-  }
-  return [status, null];
+  return ["unknown", null];
 }
 
 export function compareQuotes(

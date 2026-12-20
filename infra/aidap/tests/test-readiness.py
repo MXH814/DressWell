@@ -131,6 +131,127 @@ class ReadinessChecks(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if api_status == 200 else 1)
                 print(f"Readiness probe, API {expected_code}: {elapsed:.0f} ms")
 
+    def test_vefaas_deploy_switch_is_separated_from_upstream_forwarding(self):
+        # Pure AIDAP native mode and external UPSTREAM_API_BASE_URL without DEPLOY_VEFAAS_API=true
+        # must both skip veFaaS publishing even when a Linux bundle exists.
+        bundle = Path(__file__).resolve()
+        cases = [
+            ("full", "", "false", "Linux", str(bundle), False),
+            ("full", "https://external-api.test", "false", "Linux", str(bundle), False),
+            ("full", "https://external-api.test", "", "Linux", str(bundle), False),
+            ("full", "", "true", "Linux", str(bundle), False),
+            ("full", "https://external-api.test", "true", "Darwin", str(bundle), False),
+            ("full", "https://external-api.test", "true", "Linux", str(bundle), True),
+        ]
+        for mode, upstream, flag, os_name, path, expected in cases:
+            with self.subTest(mode=mode, upstream=upstream, flag=flag, os_name=os_name):
+                res = bash(
+                    'aidap_should_deploy_vefaas "$1" "$2" "$3" "$4" "$5"',
+                    mode, upstream, flag, os_name, path,
+                )
+                self.assertEqual(res.returncode, 0 if expected else 1)
+
+    def test_bootstrap_skips_vefaas_in_native_and_external_upstream_modes(self):
+        bootstrap = READINESS.with_name("bootstrap-cloud.sh")
+        for label, upstream in (
+            ("pure_aidap_native", ""),
+            ("external_upstream_only", "https://external-api.test"),
+        ):
+            with self.subTest(mode=label), readiness_server(
+                200,
+                200,
+                {"success": True, "data": {"items": [{"exampleId": "everyday-denim", "slots": [{"position": "top"}]}]}},
+            ) as url:
+                res = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        r'''
+                        set -euo pipefail
+                        work="$(mktemp -d)"
+                        trap 'rm -rf "$work"' EXIT
+                        mkdir -p "$work/bin" "$work/repo/infra/aidap" "$work/repo/supabase/functions/api-proxy" \
+                          "$work/repo/supabase/functions/aidap-health" "$work/repo/services/api-server/dist/src"
+                        cp "$1" "$work/repo/infra/aidap/bootstrap-cloud.sh"
+                        cp "$(dirname "$1")/cli.sh" "$work/repo/infra/aidap/cli.sh"
+                        cp "$(dirname "$1")/readiness.sh" "$work/repo/infra/aidap/readiness.sh"
+                        : >"$work/repo/infra/aidap/product-pool.sql"
+                        : >"$work/repo/infra/aidap/client-api.sql"
+                        : >"$work/repo/supabase/functions/api-proxy/index.ts"
+                        : >"$work/repo/supabase/functions/api-proxy/client-api.ts"
+                        : >"$work/repo/supabase/functions/aidap-health/index.ts"
+                        : >"$work/repo/services/api-server/dist/src/main.js"
+                        cat >"$work/repo/services/api-server/package.json" <<'JSON'
+{"name":"@dresswell/api-server"}
+JSON
+                        cat >"$work/repo/infra/aidap/verify-product-pool.py" <<'PY'
+print("stub pool verified")
+PY
+                        vefaas_log="$work/vefaas.calls"
+                        cat >"$work/bin/ve" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "vefaas" ]]; then
+  echo "\$*" >>"$vefaas_log"
+  exit 99
+fi
+case "\$1:\$2" in
+  sts:GetCallerIdentity) echo '{}' ;;
+  aidap:DescribeWorkspaceDetail) echo 'Running' ;;
+  aidap:DescribeSupabaseDeployEnvVars)
+    cat <<'JSON'
+{"Result":{"EnvVars":[
+  {"Key":"POSTGRES_USER","Value":"postgres"},
+  {"Key":"POSTGRES_PASSWORD","Value":"secret"},
+  {"Key":"POSTGRES_HOST","Value":"127.0.0.1"},
+  {"Key":"POSTGRES_DATABASE","Value":"postgres"},
+  {"Key":"SUPABASE_URL","Value":"$2"},
+  {"Key":"SUPABASE_ANON_KEY","Value":"anon"},
+  {"Key":"SUPABASE_SERVICE_ROLE_KEY","Value":"service"}
+]}}
+JSON
+    ;;
+  *) echo '{}' ;;
+esac
+EOF
+                        cat >"$work/bin/byted-supabase-cli" <<'EOF'
+#!/usr/bin/env bash
+case "$1:$2" in
+  branches:list) echo '{"branches":[{"BranchId":"br-zappy-cow-0c18ba64","BranchStatus":"Running"}]}' ;;
+  db:query) echo '{"rows":[{"cnt":1}]}' ;;
+  storage:buckets) echo '[]' ;;
+  *) echo '{}' ;;
+esac
+EOF
+                        cat >"$work/bin/uname" <<'EOF'
+#!/usr/bin/env bash
+echo Linux
+EOF
+                        chmod +x "$work/bin/ve" "$work/bin/byted-supabase-cli" "$work/bin/uname"
+                        HOME="$work" \
+                          PATH="$work/bin:$PATH" \
+                          SUPABASE_URL="$2" \
+                          MAINTENANCE_API_TOKEN="tok" \
+                          UPSTREAM_API_BASE_URL="$3" \
+                          DEPLOY_VEFAAS_API="false" \
+                          bash "$work/repo/infra/aidap/bootstrap-cloud.sh"
+                        test ! -e "$vefaas_log"
+                        ''',
+                        "_",
+                        str(bootstrap),
+                        url,
+                        upstream,
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+                if upstream:
+                    self.assertIn("skipping veFaaS deployment", res.stdout)
+                else:
+                    self.assertIn("Pure AIDAP Edge mode active", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

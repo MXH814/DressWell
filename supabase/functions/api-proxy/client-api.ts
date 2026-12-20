@@ -273,13 +273,32 @@ async function identifyActor(env: EdgeEnv, token: string): Promise<Actor> {
   return actorFromRow(row);
 }
 
+const READ_OPS = new Set([
+  "getAssetForUpload",
+  "listWardrobeItems",
+  "getWardrobeItem",
+  "getWardrobeMeasurements",
+  "suggestOutfitContext",
+  "listOutfits",
+  "getOutfit",
+  "listOutfitFeedback",
+  "listCandidates",
+  "getCandidate",
+  "findProductsByStyleCode",
+  "getProduct",
+  "compareSizesContext",
+  "comparePricesContext",
+  "getQuoteForMaintenance",
+]);
+
 async function rpcCall<T = unknown>(
   env: EdgeEnv,
   op: string,
   actor: Actor,
   input: Record<string, unknown>,
 ): Promise<T> {
-  const res = await fetch(`${env.supabaseUrl}/rest/v1/rpc/dresswell_api_call`, {
+  const fnName = READ_OPS.has(op) ? "dresswell_api_read" : "dresswell_api_call";
+  const res = await fetch(`${env.supabaseUrl}/rest/v1/rpc/${fnName}`, {
     method: "POST",
     headers: {
       apikey: env.serviceRoleKey,
