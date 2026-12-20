@@ -204,7 +204,8 @@ if (!edgeBase || !nestBase) {
         authUserId: 'snapshot-test',
       });
       const readInputJson = JSON.stringify({ query: { limit: 50, offset: 0 } });
-      const lockKey = 741852963;
+      const lockKey1 = 74185;
+      const lockKey2 = 29631;
       const readerDb = new Db();
       t.after(() => readerDb.$disconnect());
       await readerDb.$queryRaw`SELECT 1`;
@@ -215,7 +216,7 @@ if (!edgeBase || !nestBase) {
       const canReleaseBarrier = new Promise(resolve => { letWriterRelease = resolve; });
 
       const barrierTx = db.$transaction(async tx => {
-        await tx.$queryRaw`SELECT (pg_advisory_xact_lock(${lockKey}))::text AS locked`;
+        await tx.$queryRaw`SELECT (pg_advisory_xact_lock(${lockKey1}::int, ${lockKey2}::int))::text AS locked`;
         releaseBarrier();
         await canReleaseBarrier;
       });
@@ -224,9 +225,9 @@ if (!edgeBase || !nestBase) {
       const slowReadPromise = readerDb.$queryRaw`
         SELECT
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS before_wait,
-          (pg_advisory_lock_shared(${lockKey}))::text AS waited,
+          (pg_advisory_lock_shared(${lockKey1}::int, ${lockKey2}::int))::text AS waited,
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS after_wait,
-          pg_advisory_unlock_shared(${lockKey}) AS unlocked
+          pg_advisory_unlock_shared(${lockKey1}::int, ${lockKey2}::int) AS unlocked
       `;
 
       // Wait until reader is actually waiting on our advisory lock (guarantees outer snapshot is already taken).
@@ -234,7 +235,10 @@ if (!edgeBase || !nestBase) {
       for (let i = 0; i < 80; i++) {
         const waiters = await db.$queryRaw`
           SELECT pid FROM pg_locks
-          WHERE locktype = 'advisory' AND objid = ${lockKey} AND granted = false
+          WHERE locktype = 'advisory'
+            AND classid = ${lockKey1}
+            AND objid = ${lockKey2}
+            AND granted = false
         `;
         if (waiters.length > 0) {
           waiting = true;
