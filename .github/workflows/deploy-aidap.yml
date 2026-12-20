@@ -66,6 +66,7 @@ env:
   CHAT_MODEL_API_KEY: ${{ secrets.CHAT_MODEL_API_KEY }}
   EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
   UPSTREAM_API_BASE_URL: ${{ secrets.UPSTREAM_API_BASE_URL }}
+  DEPLOY_VEFAAS_API: ${{ vars.DEPLOY_VEFAAS_API || 'false' }}
 
 jobs:
   deploy-aidap:

@@ -21,17 +21,28 @@ PROFILE_NAME="${VOLC_PROFILE_NAME:-dresswell-ci}"
 SUPA_FLAGS=(--region "$REGION" --workdir "$ROOT_DIR")
 VE_FLAGS=(--profile "$PROFILE_NAME" --region "$REGION")
 
-# The API workflow must never silently downgrade to an Edge-only deployment.
+# Full deployment runs natively on AIDAP Edge Functions (`supabase/functions/api-proxy`)
+# plus PostgreSQL RPCs (`infra/aidap/client-api.sql`) under the unified AIDAP `/api/v1` gateway.
+# An explicit separate UPSTREAM_API_BASE_URL remains supported as an optional pass-through mode.
 DEPLOY_MODE=infra
-if [[ -f "$ROOT_DIR/services/api-server/package.json" ]]; then
+if [[ -f "$ROOT_DIR/supabase/functions/api-proxy/client-api.ts" && -f "$ROOT_DIR/infra/aidap/client-api.sql" ]]; then
+  DEPLOY_MODE=full
+  if [[ -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
+    aidap_validate_upstream "${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
+  fi
+elif [[ -f "$ROOT_DIR/services/api-server/package.json" ]]; then
   DEPLOY_MODE=full
   if [[ "$(uname -s)" != Linux || ! -f "$ROOT_DIR/services/api-server/dist/src/main.js" ]]; then
-    echo "::error::Full deployment requires a built Linux API bundle." >&2
+    echo "::error::External upstream deployment requires a built Linux API bundle." >&2
     exit 1
   fi
   aidap_validate_upstream "${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
 fi
-echo "Deployment mode: $DEPLOY_MODE"
+RUNTIME_LABEL="aidap-edge-native"
+if [[ -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
+  RUNTIME_LABEL="external-upstream"
+fi
+echo "Deployment mode: $DEPLOY_MODE (runtime: $RUNTIME_LABEL)"
 
 if ! ve sts GetCallerIdentity "${VE_FLAGS[@]}" >/dev/null 2>&1; then
   # Fall back to active default profile (e.g. local `dresswell` console-login)
@@ -219,6 +230,12 @@ aidap_cli db query -f "$ROOT_DIR/infra/aidap/product-pool.sql" \
   --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" \
   "${SUPA_FLAGS[@]}" -o json >/dev/null
 
+if [[ -f "$ROOT_DIR/infra/aidap/client-api.sql" ]]; then
+  aidap_cli db query -f "$ROOT_DIR/infra/aidap/client-api.sql" \
+    --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" \
+    "${SUPA_FLAGS[@]}" -o json >/dev/null
+fi
+
 if [[ -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" ]]; then
   aidap_cli db query -f "$ROOT_DIR/infra/aidap/supabase-storage-policies.sql" \
     --workspace-id "$WORKSPACE_ID" \
@@ -286,11 +303,24 @@ export CHAT_MODEL_NAME="${CHAT_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
 export CHAT_MODEL_API_KEY="${CHAT_MODEL_API_KEY:-$AI_GW_KEY}"
 
 # ============================================================================
-# 5. Deploy NestJS `services/api-server` to veFaaS (+ Serverless APIG if ready)
+# 5. Optional Managed veFaaS Deployment (opt-in via DEPLOY_VEFAAS_API=true)
 # ============================================================================
-log "5/8 Checking NestJS API Server Cloud Compute Deployment (veFaaS)..."
+log "5/8 Checking API Compute Runtime Mode..."
 
-if [[ "$DEPLOY_MODE" == full ]]; then
+DEPLOY_VEFAAS_API="${DEPLOY_VEFAAS_API:-false}"
+if [[ "$DEPLOY_VEFAAS_API" == "true" ]]; then
+  if [[ -z "${UPSTREAM_API_BASE_URL:-}" ]]; then
+    echo "::error::DEPLOY_VEFAAS_API=true requires a valid UPSTREAM_API_BASE_URL." >&2
+    exit 1
+  fi
+  if [[ "$(uname -s)" != Linux || ! -f "$ROOT_DIR/services/api-server/dist/src/main.js" ]]; then
+    echo "::error::DEPLOY_VEFAAS_API=true requires a built Linux API bundle." >&2
+    exit 1
+  fi
+fi
+
+if aidap_should_deploy_vefaas "$DEPLOY_MODE" "${UPSTREAM_API_BASE_URL:-}" "$DEPLOY_VEFAAS_API" "$(uname -s)" "$ROOT_DIR/services/api-server/dist/src/main.js"; then
+  echo "  DEPLOY_VEFAAS_API=true; syncing managed veFaaS upstream..."
   if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; then
     VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" --yes >/dev/null
   fi
@@ -357,20 +387,11 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
   ve vefaas Release "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --RevisionNumber 0 --MinInstance 0 --MaxInstance 10 --Description "GitHub Actions Auto-Release" >/dev/null
   echo "  Released veFaaS function: $FUNC_ID"
 
-  # Provision or reuse Serverless APIG Gateway if account balance permits
-  GW_ID="$(ve apig ListGateways "${VE_FLAGS[@]}" | python3 -c '
-import json, sys
-items = json.load(sys.stdin).get("Result", {}).get("Items", []) or []
-for gw in items:
-    if gw.get("Name") == "dresswell-gw" and gw.get("Status") == "Running":
-        print(gw.get("Id", "")); break
-' || true)"
-  if [[ -z "$GW_ID" && -n "$VPC_ID" && -n "$SUBNET_ID" ]]; then
-    ve apig CreateGateway "${VE_FLAGS[@]}" --body "{\"Name\":\"dresswell-gw\",\"Region\":\"$REGION\",\"Type\":\"serverless\",\"Comments\":\"DressWell Serverless API Gateway\",\"NetworkSpec\":{\"VpcId\":\"$VPC_ID\",\"SubnetIds\":[\"$SUBNET_ID\"]}}" >/dev/null 2>&1 || \
-      echo "  Note: Serverless APIG creation skipped (requires account balance >= 100 CNY); AIDAP Custom Route + Edge Gateway remains active."
-  fi
-
   rm -rf "$STAGE_DIR" "$ZIP_PATH"
+elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
+  echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
+elif [[ "$DEPLOY_MODE" == full ]]; then
+  echo "  Pure AIDAP Edge mode active: 35 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else
   echo "  Infrastructure only: no API workspace in this checkout."
 fi
@@ -391,8 +412,9 @@ pairs = {
     "AIDAP_BRANCH_ID": os.environ.get("AIDAP_BRANCH_ID", "br-zappy-cow-0c18ba64"),
     "DRESSWELL_BUCKET_USER_PHOTOS": os.environ.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS", "dresswell-user-photos"),
     "DRESSWELL_BUCKET_CATALOG_ASSETS": os.environ.get("SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS", "dresswell-catalog-assets"),
-    "UPSTREAM_API_BASE_URL": os.environ.get("UPSTREAM_API_BASE_URL") or None,
+    "UPSTREAM_API_BASE_URL": os.environ.get("UPSTREAM_API_BASE_URL", ""),
     "MAINTENANCE_API_TOKEN": os.environ.get("MAINTENANCE_API_TOKEN", ""),
+    "NODE_ENV": "production",
 }
 with open(target, "w", encoding="utf-8") as f:
     for k, v in pairs.items():
