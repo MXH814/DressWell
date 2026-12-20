@@ -199,7 +199,7 @@ if (!edgeBase || !nestBase) {
       const slowReadPromise = db.$queryRaw`
         SELECT
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS before_sleep,
-          pg_sleep(0.35),
+          (pg_sleep(0.35))::text AS slept,
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS after_sleep
       `;
 
