@@ -200,6 +200,8 @@ if (!edgeBase || !nestBase) {
       const marker = 'dw_snap_' + randomUUID().replace(/-/g, '');
       const readerDb = new Db();
       t.after(() => readerDb.$disconnect());
+      // Establish readerDb's connection pool first so the subsequent SELECT starts immediately.
+      await readerDb.$queryRaw`SELECT 1`;
 
       const slowReadPromise = readerDb.$queryRaw`
         SELECT
@@ -210,11 +212,15 @@ if (!edgeBase || !nestBase) {
       `;
 
       // Wait until PostgreSQL actually started executing the slow SELECT statement (and acquired its snapshot).
+      // Exclude our own pg_stat_activity probe via pid <> pg_backend_pid().
       let active = false;
       for (let i = 0; i < 40; i++) {
         const procs = await db.$queryRaw`
           SELECT pid FROM pg_stat_activity
-          WHERE state = 'active' AND query LIKE '%dresswell_api_read%' AND query LIKE '%pg_sleep(0.6)%'
+          WHERE pid <> pg_backend_pid()
+            AND state = 'active'
+            AND query LIKE '%dresswell_api_read%'
+            AND query LIKE '%pg_sleep(0.6)%'
         `;
         if (procs.length > 0) {
           active = true;
