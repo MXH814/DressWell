@@ -97,10 +97,11 @@ PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
 
 ## 切到共享环境前
 
-完整发布前，在 GitHub Actions 的仓库密钥中设置 `UPSTREAM_API_BASE_URL`，指向 Edge 能访问的 NestJS 服务根地址。地址末尾省略 `/api/v1`，并与网关自身的地址区分。[Edge 网关](../../supabase/functions/api-proxy/index.ts) 会自行拼接路径。
+共享云端默认采用**纯 AIDAP 一键部署模式**（无需额外开通 `veFaaS` / `Serverless APIG` 或设置 `UPSTREAM_API_BASE_URL`）：
 
-- 检出包含 `services/api-server/package.json` 的版本时，发布脚本要求 Linux 构建产物和有效的上游地址。函数创建后仍查不到 ID 会停止发布。
-- 发布结束后，经网关读取 `GET /api/v1/public/examples`，确认能取到带单品的 `everyday-denim`。若健康检查返回 200、公开示例返回 `503 UPSTREAM_API_NOT_BOUND`，先核对上游服务和网关绑定，再验收登录后的接口。
-- 仅包含基础设施的旧检出沿用原健康检查。该路径不会把缺省的上游地址写为空值。
+- [Edge 网关](../../supabase/functions/api-proxy/index.ts)直接承载全部 35 个 OpenAPI 客户端接口与 3 个 `/api/v1/product-pool/*` 维护接口；关键写操作与多表事务通过 [PostgreSQL 事务 RPC](../../infra/aidap/client-api.sql)（仅授予 `service_role`）在数据库单事务内完成 `User FOR UPDATE` 行锁与 `WriteReceipt` 幂等重放。
+- 若后续需要切到独立部署的 NestJS 上游，只需在 GitHub Actions 仓库密钥中配置 `UPSTREAM_API_BASE_URL`（不含 `/api/v1`，且与网关自身地址区分），`api-proxy` 会自动透明转发客户端接口并继续直连处理 `/api/v1/product-pool/*`。
+- 发布结束后，部署门禁必须经统一网关读取 `GET /api/v1/health/ready`、`GET /api/v1/public/examples`（确认返回带单品的 `everyday-denim`）与 `GET /api/v1/product-pool/stats`，任一项不通过即失败退出。
+- `services/api-server` 保留作为同契约本地参考实现与离线 `npm run api:catalog-sync` 工具；CI 会在同一份一次性 PostgreSQL 17 + GoTrue + Storage 环境中，把全套 35 接口契约回归（147 次请求 + 并发比价 + 500 条历史未核实样本排除）同时对 `services/api-server` 和纯 AIDAP Edge `api-proxy` 执行并验证等价。
 
 联调时先在目标环境用专用成员账号检查登录、个人预览、换鞋和私有图片读取。记录接口版本、客户端提交、时间、响应状态、耗时和必要的 `requestId`。另行验证网关对业务接口的转发与数据库迁移状态。

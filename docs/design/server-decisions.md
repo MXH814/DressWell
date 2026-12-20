@@ -27,6 +27,8 @@ flowchart TB
 
 **取舍。** 单个 Edge 函数能复用当前入口，但把图像处理、检索和批导入也塞进去，会耦合请求超时与任务恢复。每个能力单独部署又会增加网络往返、部署和事务协调。先让对延迟敏感的请求与大批量处理独立扩缩容，其余保留进程内调用。代价是 API 模块一起发布。若检索负载持续挤占换鞋和查价的资源，先按现有检索接口拆出独立查询服务。
 
+**课程阶段落地补充（纯 AIDAP 一键部署）。** 火山引擎 `veFaaS` 对外暴露需额外开通 `Serverless APIG` 网关（存在账号余额 ≥ ¥100 门槛且独立网关不随 AIDAP 休眠）。在当前 `v0.1–v0.3` 阶段，35 个在线客户端接口不含重图像处理与离线批算，因此线上默认由 AIDAP 自带 Edge Function [api-proxy](../../supabase/functions/api-proxy/index.ts) + PostgreSQL 事务 RPC [client-api.sql](../../infra/aidap/client-api.sql) 原生承载，共享同一个 `/api/v1` 前缀与 5 分钟空闲自动休眠；`services/api-server` 作为同契约参考实现与离线 `catalog:sync` 工具保留，且 CI 在同一套实库回归中双向验证两者契约等价。未来引入重视觉/向量检索时，配置 `UPSTREAM_API_BASE_URL` 即可平滑切回独立上游，客户端无需任何改动。
+
 ### 代码放在哪里
 
 ```text

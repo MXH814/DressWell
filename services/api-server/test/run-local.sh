@@ -54,7 +54,7 @@ cp package.json package-lock.json "$scratch/app/"
 cp -R services/api-server/{package.json,copy-resources.mjs,tsconfig.json,prisma,src,test} "$scratch/app/services/api-server/"
 cp -R client/src/assets "$scratch/app/client/src/"
 cp docs/api/openapi.yaml "$scratch/app/docs/api/"
-cp infra/aidap/{baseline-schema.sql,init-aidap-cloud.sql} "$scratch/app/infra/aidap/"
+cp infra/aidap/{baseline-schema.sql,client-api.sql,init-aidap-cloud.sql} "$scratch/app/infra/aidap/"
 cp data/products.sample.json "$scratch/app/data/"
 cd "$scratch/app"
 cli="${SUPABASE_BIN:-$(command -v supabase || true)}"
@@ -104,6 +104,8 @@ export DRESSWELL_TEST_ISOLATED=1
 node --input-type=module -e 'import {requireLocalStack} from "./services/api-server/test/http.mjs"; requireLocalStack()'
 npm --workspace services/api-server run prisma:deploy
 docker exec -i "supabase_db_$project" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d postgres \
+  <infra/aidap/client-api.sql
+docker exec -i "supabase_db_$project" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d postgres \
   <infra/aidap/init-aidap-cloud.sql
 npm run api:test
 
@@ -121,11 +123,12 @@ if [[ -n "${CLIENT_DIR:-}" || "$mode" == --serve ]]; then
   kill -0 "$server_pid"
   if command -v deno >/dev/null; then
     # Keep relative imports beside the temporary Edge entry point.
-    cp "$root/supabase/functions/api-proxy/product-pool.ts" "$scratch/"
+    cp "$root"/supabase/functions/api-proxy/*.ts "$scratch/"
     sed 's/^Deno.serve(async/Deno.serve({hostname: "127.0.0.1", port: 55232}, async/' \
       "$root/supabase/functions/api-proxy/index.ts" >"$scratch/edge.ts"
     UPSTREAM_API_BASE_URL=http://127.0.0.1:55230 DENO_DIR="$scratch/deno" deno run \
-      --allow-env=UPSTREAM_API_BASE_URL --allow-net=127.0.0.1:55230,127.0.0.1:55232 "$scratch/edge.ts" &
+      --allow-env=UPSTREAM_API_BASE_URL,SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,DRESSWELL_BUCKET_USER_PHOTOS,SUPABASE_STORAGE_BUCKET_USER_PHOTOS,PRICE_EVIDENCE_MODE,NODE_ENV,MAINTENANCE_API_TOKEN \
+      --allow-net=127.0.0.1:55221,127.0.0.1:55230,127.0.0.1:55232 "$scratch/edge.ts" &
     edge_pid=$!
     export API_SERVER_PORT=55232
     await_dresswell_ready

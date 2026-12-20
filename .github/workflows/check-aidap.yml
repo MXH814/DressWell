@@ -151,6 +151,8 @@ jobs:
             --schema services/api-server/prisma/schema.prisma
           npm --workspace services/api-server run prisma:deploy
           docker exec -i supabase_db_dresswell-aidap-ci psql -Xq -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            <infra/aidap/client-api.sql
+          docker exec -i supabase_db_dresswell-aidap-ci psql -Xq -v ON_ERROR_STOP=1 -U postgres -d postgres \
             <infra/aidap/init-aidap-cloud.sql
           UNPROTECTED="$(docker exec -i supabase_db_dresswell-aidap-ci psql -XqtA -U postgres -d postgres \
             -c "SELECT jsonb_array_length((public.dresswell_ops_readiness())->'unprotectedPublicTables');")"
@@ -159,6 +161,40 @@ jobs:
           export API_SERVER_HOST=127.0.0.1 API_SERVER_PORT=55230 DRESSWELL_TEST_ISOLATED=1
           npm run api:test
 
+          # Run the full 35-operation HTTP contract suite directly against the pure AIDAP Edge Function
+          # (no NestJS upstream) in both acceptance_fixture and default verified_snapshot modes.
+          PRICE_EVIDENCE_MODE=acceptance_fixture deno run --allow-env --allow-net \
+            supabase/functions/api-proxy/index.ts >"$scratch/edge-fixture.log" 2>&1 &
+          proxy_pid=$!
+          source infra/aidap/readiness.sh
+          if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
+            --retry-delay 1 http://127.0.0.1:8000/api/v1/health/ready >/dev/null ||
+            ! aidap_verify_public_examples http://127.0.0.1:8000 ||
+            ! DRESSWELL_TEST_API_BASE_URL=http://127.0.0.1:8000/api/v1 node --test --test-concurrency=1 \
+              services/api-server/test/api.test.mjs; then
+            cat "$scratch/edge-fixture.log"
+            exit 1
+          fi
+          kill "$proxy_pid" 2>/dev/null || true
+          wait "$proxy_pid" 2>/dev/null || true
+          proxy_pid=
+
+          deno run --allow-env --allow-net \
+            supabase/functions/api-proxy/index.ts >"$scratch/edge-default.log" 2>&1 &
+          proxy_pid=$!
+          if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
+            --retry-delay 1 http://127.0.0.1:8000/api/v1/health/ready >/dev/null ||
+            ! DRESSWELL_TEST_API_BASE_URL=http://127.0.0.1:8000/api/v1 node --test --test-concurrency=1 \
+              services/api-server/test/evidence.test.mjs ||
+            ! SUPABASE_URL=http://127.0.0.1:8000 python3 infra/aidap/verify-product-pool.py; then
+            cat "$scratch/edge-default.log"
+            exit 1
+          fi
+          kill "$proxy_pid" 2>/dev/null || true
+          wait "$proxy_pid" 2>/dev/null || true
+          proxy_pid=
+
+          # Also verify optional external upstream pass-through remains intact.
           node services/api-server/dist/src/main.js >"$scratch/api.log" 2>&1 &
           api_pid=$!
           curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
@@ -167,7 +203,6 @@ jobs:
           UPSTREAM_API_BASE_URL=http://127.0.0.1:55230 deno run --allow-env --allow-net \
             supabase/functions/api-proxy/index.ts >"$scratch/proxy-upstream.log" 2>&1 &
           proxy_pid=$!
-          source infra/aidap/readiness.sh
           if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-connrefused \
             --retry-delay 1 http://127.0.0.1:8000/api/v1/health/ready >/dev/null ||
             ! aidap_verify_public_examples http://127.0.0.1:8000 ||
