@@ -185,11 +185,18 @@ if (!edgeBase || !nestBase) {
         }
       }
 
-      // Deterministic two-transaction READ COMMITTED snapshot test: open a second independent
-      // connection and run a single outer statement that calls STABLE `dresswell_api_read` before
-      // and after `pg_sleep(0.5)`, while another connection commits a new WardrobeItem during the sleep.
-      // Start the slow read first (and wait until pg_stat_activity shows it actively running) so we
-      // never race the connection startup.
+      // Deterministic two-transaction READ COMMITTED snapshot test using an advisory lock barrier
+      // (zero timing flake):
+      // 1. Writer connection acquires pg_advisory_lock(lockKey) on a pinned transaction.
+      // 2. Reader connection executes a single READ COMMITTED statement that calls STABLE
+      //    `dresswell_api_read` before and after blocking on `pg_advisory_lock_shared(lockKey)`.
+      //    PostgreSQL acquires the outer statement snapshot BEFORE evaluating `before_sleep` and
+      //    before waiting on the advisory lock.
+      // 3. Writer commits a new WardrobeItem in an independent transaction, then releases the lock.
+      // 4. Reader resumes `after_sleep` inside the SAME outer statement. Because `dresswell_api_read`
+      //    is STABLE, PostgreSQL reuses the outer statement snapshot (total=0, items=[]), proving
+      //    zero mid-statement snapshot skew even across concurrent commits (a VOLATILE function would
+      //    observe total=1 on `after_sleep`).
       const isolated = await edge.member();
       const actorJson = JSON.stringify({
         userId: isolated.userId,
@@ -197,40 +204,47 @@ if (!edgeBase || !nestBase) {
         authUserId: 'snapshot-test',
       });
       const readInputJson = JSON.stringify({ query: { limit: 50, offset: 0 } });
-      const marker = 'dw_snap_' + randomUUID().replace(/-/g, '');
+      const lockKey = 741852963;
       const readerDb = new Db();
       t.after(() => readerDb.$disconnect());
-      // Establish readerDb's connection pool first so the subsequent SELECT starts immediately.
       await readerDb.$queryRaw`SELECT 1`;
+
+      let releaseBarrier;
+      const barrierReady = new Promise(resolve => { releaseBarrier = resolve; });
+      let letWriterRelease;
+      const canReleaseBarrier = new Promise(resolve => { letWriterRelease = resolve; });
+
+      const barrierTx = db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${lockKey})`;
+        releaseBarrier();
+        await canReleaseBarrier;
+      });
+      await barrierReady;
 
       const slowReadPromise = readerDb.$queryRaw`
         SELECT
-          ${marker}::text AS marker,
-          public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS before_sleep,
-          (pg_sleep(0.6))::text AS slept,
-          public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS after_sleep
+          public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS before_wait,
+          (pg_advisory_lock_shared(${lockKey}))::text AS waited,
+          public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS after_wait,
+          pg_advisory_unlock_shared(${lockKey}) AS unlocked
       `;
 
-      // Wait until PostgreSQL actually started executing the slow SELECT statement (and acquired its snapshot).
-      // Exclude our own pg_stat_activity probe via pid <> pg_backend_pid().
-      let active = false;
-      for (let i = 0; i < 40; i++) {
-        const procs = await db.$queryRaw`
-          SELECT pid FROM pg_stat_activity
-          WHERE pid <> pg_backend_pid()
-            AND state = 'active'
-            AND query LIKE '%dresswell_api_read%'
-            AND query LIKE '%pg_sleep(0.6)%'
+      // Wait until reader is actually waiting on our advisory lock (guarantees outer snapshot is already taken).
+      let waiting = false;
+      for (let i = 0; i < 80; i++) {
+        const waiters = await db.$queryRaw`
+          SELECT pid FROM pg_locks
+          WHERE locktype = 'advisory' AND objid = ${lockKey} AND granted = false
         `;
-        if (procs.length > 0) {
-          active = true;
+        if (waiters.length > 0) {
+          waiting = true;
           break;
         }
         await new Promise(resolve => setTimeout(resolve, 25));
       }
-      assert.ok(active, 'Expected slow STABLE read statement to be active before committing concurrent write');
+      assert.ok(waiting, 'Expected reader statement to be blocked on advisory lock barrier');
 
-      // Commit a new wardrobe item in a separate transaction while the outer SELECT is mid-sleep.
+      // Commit a new WardrobeItem on a separate transaction while reader is paused mid-statement.
       await db.wardrobeItem.create({
         data: {
           id: randomUUID(),
@@ -242,13 +256,15 @@ if (!edgeBase || !nestBase) {
         },
       });
 
+      // Release the advisory lock so reader evaluates `after_wait` inside the same outer statement.
+      letWriterRelease();
+      await barrierTx;
+
       const [row] = await slowReadPromise;
-      assert.equal(row.before_sleep.data.total, 0);
-      assert.equal(row.before_sleep.data.items.length, 0);
-      // Because dresswell_api_read is STABLE, both calls inside the same outer statement share the same snapshot
-      // and do NOT observe the mid-statement commit (whereas a VOLATILE function would see total=1 after sleep).
-      assert.equal(row.after_sleep.data.total, 0);
-      assert.equal(row.after_sleep.data.items.length, 0);
+      assert.equal(row.before_wait.data.total, 0);
+      assert.equal(row.before_wait.data.items.length, 0);
+      assert.equal(row.after_wait.data.total, 0);
+      assert.equal(row.after_wait.data.items.length, 0);
 
       // A subsequent HTTP request immediately sees the committed row consistently in both total and items.
       const afterCommit = await isolated.call('listWardrobeItems', { query: { limit: 50, offset: 0 } });
