@@ -1,0 +1,13 @@
+.wardrobe .personal { padding-top: 10px; }
+.wardrobe .personal select { font: inherit; padding: 10px; background: white; border: 1px solid #cbc9c0; border-radius: 4px; }
+.wardrobe .personal label, .wardrobe .personal input { min-width: 0; }
+.wardrobe .swap { justify-content: center; }
+.wardrobe .feedback { overflow-wrap: anywhere; }
+.rack { list-style: none; margin: 0; padding: 0; }
+.rack li { display: grid; grid-template-columns: 56px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid #dedbd2; }
+.rack img, .swatch { width: 56px; height: 65px; object-fit: cover; border-radius: 4px; background: #efeee8; }
+.swatch { display: grid; place-items: center; font-size: 12px; }
+.edit-item { text-align: left; padding: 6px 0; background: none; overflow-wrap: anywhere; }
+.edit-item strong { display: block; font-weight: 550; }
+.wear { font-size: 13px; border-radius: 6px; padding: 12px 9px; background: #eeeae5; }
+.wear[aria-checked=true] { background: #e1e9dc; color: #35472e; }

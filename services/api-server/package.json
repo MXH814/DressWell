@@ -1,0 +1,33 @@
+{
+  "name": "@dresswell/api-server",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=20.19" },
+  "scripts": {
+    "prisma:generate": "prisma generate",
+    "prisma:deploy": "prisma migrate deploy",
+    "contract:generate": "openapi-typescript ../../docs/api/openapi.yaml --output src/http/openapi.d.ts",
+    "build": "npm run contract:generate && tsc && node copy-resources.mjs",
+    "start": "node dist/src/main.js",
+    "catalog:sync": "node dist/src/catalog-sync.js",
+    "test:api": "node --test --test-concurrency=1 test/*.test.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.1.27",
+    "@nestjs/core": "11.1.27",
+    "@nestjs/platform-express": "11.1.27",
+    "@prisma/client": "6.19.3",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "yaml": "^2.8.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/node": "^22.19.0",
+    "openapi-typescript": "^7.10.1",
+    "prisma": "6.19.3",
+    "typescript": "~5.9.3"
+  }
+}

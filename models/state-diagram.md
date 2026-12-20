@@ -1,6 +1,6 @@
 # 穿好第 4 课待购候选状态图
 
-课堂互查稿。状态主体是个人收藏的待购候选 `PurchaseCandidate`。依据 [SRS](../docs/requirements-srs.md) 的 UC-05、06、07、12～15，以及[需求追溯矩阵 v0](../docs/requirements-traceability.md)。[下载 Mermaid 图源](state-diagram.mmd)。
+课堂互查稿。状态主体是个人收藏的待购候选 `PurchaseCandidate`。依据 [SRS](../docs/requirements-srs.md) 的 UC-05、06、07、12～15，以及[需求追溯矩阵 v1](../docs/requirements-traceability.md)。[下载 Mermaid 图源](state-diagram.mmd)。
 
 ```mermaid
 stateDiagram-v2

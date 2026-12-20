@@ -1,4 +1,6 @@
-# 第三周 AI 使用台账
+# AI 使用台账
+
+## 第三周　需求调研与评审
 
 | 范围 | 工具与用途 | 当前人工把关记录 |
 | --- | --- | --- |
@@ -12,3 +14,13 @@
 | 本期范围与验收口径 | Codex 按组员意见同步 SRS、竞品证据说明、评审清单及故事卡，并按组长明确同意代记范围确认。 | 胡知鱼选定 UC-19 和 UC-22。[马祥珲的范围确认](https://github.com/MXH814/DressWell/pull/34#issuecomment-7212213674) · [唐正浩的验收意见](https://github.com/MXH814/DressWell/pull/34#issuecomment-7211855847) · [臧真宇的复核](https://github.com/MXH814/DressWell/pull/34#pullrequestreview-6084626490) · [方鹭洋的复核](https://github.com/MXH814/DressWell/pull/34#issuecomment-7212180166)。 |
 
 评审时补写实际复核人、修改或拒绝的条目与理由、对应 Issue／PR 及时间。各阶段 AI 参与比例由团队按实际贡献记录，用于期末《AI 使用报告》。
+
+## 第六周　需求与概要设计追溯
+
+2026 年 12 月 16 日，[任务 #117](https://github.com/MXH814/DressWell/issues/117)。Codex 对照 SRS v1.0、客户端设计、接口草案 #78 和服务端设计草案 #106，按契约的 `x-uc` 提取操作，起草[设计追溯表](design-traceability.md)并检查链接与用例覆盖。
+
+复核时需区分接口首次提供的增量与完整用例的验收增量。例如搭配详情接口从 v0.1 提供，UC-22 还要在 v0.2 核对待购规格。
+
+[PR #118](https://github.com/MXH814/DressWell/pull/118) 的 Copilot 评审指出 UC-11 的场合来源和提示责任尚不明确。Codex 对照访谈 A04、#78 的请求字段和 #108 的服务端草案，补写了[客户端保留场合、服务端返回通用提醒及客户端补充提示的方案](design-traceability.md#uc-11-面试衬衫)，列出三种响应的验收判据。12 月 16 日，组长复核了 55 处接口引用，服务端负责人补充了两项用例的验收边界，客户端负责人批准了同一版文档。详见[人工评审记录](design-traceability.md#人工评审记录)。实际联调结果待补。
+
+12 月 17 日，[任务 #126](https://github.com/MXH814/DressWell/issues/126)。Codex 整合第五课需求分析规约，从矩阵的主要分析类列生成反查索引，核对图源行号与两端评审原文。依据[组长在 PR #129 的确认](https://github.com/MXH814/DressWell/pull/129#pullrequestreview-6385326101)，将规约和课程检查表同步更新为“第五课需求分析规约经教师口头评审通过”。
