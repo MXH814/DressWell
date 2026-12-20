@@ -252,6 +252,137 @@ EOF
                 else:
                     self.assertIn("Pure AIDAP Edge mode active", res.stdout)
 
+    def test_bootstrap_zips_client_dist_for_pages_upload_and_handles_project_id_keys(self):
+        bootstrap = READINESS.with_name("bootstrap-cloud.sh")
+        for scenario, binding_resp, list_resp, expect_create, expect_bind in (
+            ("create_new_project", '{}', '{"Projects":[]}', True, True),
+            ("reuse_unbound_listed_project", '{}', '{"Projects":[{"Name":"dresswell-web","ProjectID":"pg_existing"}]}', False, True),
+            ("reuse_bound_project", '{"PagesProjectId":"pg_bound"}', '{"Projects":[]}', False, False),
+        ):
+            with self.subTest(scenario=scenario), readiness_server(
+                200,
+                200,
+                {"success": True, "data": {"items": [{"exampleId": "everyday-denim", "slots": [{"position": "top"}]}]}},
+            ) as url:
+                res = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        r'''
+                        set -euo pipefail
+                        work="$(mktemp -d)"
+                        trap 'rm -rf "$work"' EXIT
+                        mkdir -p "$work/bin" "$work/repo/infra/aidap" "$work/repo/supabase/functions/api-proxy" \
+                          "$work/repo/supabase/functions/aidap-health" "$work/repo/client/dist/assets"
+                        cp "$1" "$work/repo/infra/aidap/bootstrap-cloud.sh"
+                        cp "$(dirname "$1")/cli.sh" "$work/repo/infra/aidap/cli.sh"
+                        cp "$(dirname "$1")/readiness.sh" "$work/repo/infra/aidap/readiness.sh"
+                        : >"$work/repo/infra/aidap/product-pool.sql"
+                        : >"$work/repo/infra/aidap/client-api.sql"
+                        : >"$work/repo/supabase/functions/api-proxy/index.ts"
+                        : >"$work/repo/supabase/functions/api-proxy/client-api.ts"
+                        : >"$work/repo/supabase/functions/aidap-health/index.ts"
+                        echo '<!doctype html><title>DressWell</title>' >"$work/repo/client/dist/index.html"
+                        echo 'console.log(1);' >"$work/repo/client/dist/assets/app.js"
+                        cat >"$work/repo/infra/aidap/verify-product-pool.py" <<'PY'
+print("stub pool verified")
+PY
+                        pages_log="$work/pages.calls"
+                        cat >"$work/bin/ve" <<EOF
+#!/usr/bin/env bash
+case "\$1:\$2" in
+  sts:GetCallerIdentity) echo '{}' ;;
+  aidap:DescribeWorkspaceDetail) echo 'Running' ;;
+  aidap:DescribeSupabaseDeployEnvVars)
+    cat <<'JSON'
+{"Result":{"EnvVars":[
+  {"Key":"POSTGRES_USER","Value":"postgres"},
+  {"Key":"POSTGRES_PASSWORD","Value":"secret"},
+  {"Key":"POSTGRES_HOST","Value":"127.0.0.1"},
+  {"Key":"POSTGRES_DATABASE","Value":"postgres"},
+  {"Key":"SUPABASE_URL","Value":"$2"},
+  {"Key":"SUPABASE_ANON_KEY","Value":"anon"},
+  {"Key":"SUPABASE_SERVICE_ROLE_KEY","Value":"service"}
+]}}
+JSON
+    ;;
+  *) echo '{}' ;;
+esac
+EOF
+                        cat >"$work/bin/byted-supabase-cli" <<EOF
+#!/usr/bin/env bash
+case "\$1:\$2" in
+  branches:list) echo '{"branches":[{"BranchId":"br-zappy-cow-0c18ba64","BranchStatus":"Running"}]}' ;;
+  db:query) echo '{"rows":[{"cnt":1}]}' ;;
+  storage:buckets) echo '[]' ;;
+  pages:upload)
+    file="\$3"
+    if [[ -d "\$file" || ! -f "\$file" ]]; then
+      echo "pages resource path \"\$file\" is a directory or missing" >&2
+      exit 1
+    fi
+    python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); names=set(z.namelist()); assert "index.html" in names and "assets/app.js" in names, names' "\$file"
+    echo "upload:\$file" >>"$pages_log"
+    echo '{"ProjectDeployResourceID":"res_zip_123"}'
+    ;;
+  pages:binding)
+    echo "binding" >>"$pages_log"
+    printf '%s\n' '$3'
+    ;;
+  pages:list)
+    echo "list" >>"$pages_log"
+    printf '%s\n' '$4'
+    ;;
+  pages:create)
+    echo "create:\$3:\$*" >>"$pages_log"
+    echo '{"ProjectID":"pg_created"}'
+    ;;
+  pages:bind)
+    echo "bind:\$3" >>"$pages_log"
+    echo '{}'
+    ;;
+  pages:sync)
+    echo "sync" >>"$pages_log"
+    echo '{}'
+    ;;
+  pages:deploy)
+    echo "deploy:\$3:\$*" >>"$pages_log"
+    echo '{}'
+    ;;
+  *) echo '{}' ;;
+esac
+EOF
+                        chmod +x "$work/bin/ve" "$work/bin/byted-supabase-cli"
+                        HOME="$work" \
+                          TMPDIR="$work" \
+                          PATH="$work/bin:$PATH" \
+                          SUPABASE_URL="$2" \
+                          MAINTENANCE_API_TOKEN="tok" \
+                          bash "$work/repo/infra/aidap/bootstrap-cloud.sh"
+                        cat "$pages_log"
+                        # Ensure temporary zip archive was cleaned up
+                        shopt -s nullglob
+                        leftovers=("$work"/dresswell-web-*.zip)
+                        test "${#leftovers[@]}" -eq 0
+                        ''',
+                        "_",
+                        str(bootstrap),
+                        url,
+                        binding_resp,
+                        list_resp,
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+                self.assertIn("upload:", res.stdout)
+                self.assertEqual("create:dresswell-web:" in res.stdout, expect_create, res.stdout)
+                self.assertEqual("bind:pg_" in res.stdout, expect_bind, res.stdout)
+                expected_id = "pg_created" if expect_create else ("pg_existing" if expect_bind else "pg_bound")
+                self.assertIn(f"deploy:{expected_id}:", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

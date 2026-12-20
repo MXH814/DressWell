@@ -481,7 +481,12 @@ if [[ ! -d "$WEB_DIST" && -d "$ROOT_DIR/apps/judge-entry-web/dist" ]]; then
   WEB_DIST="$ROOT_DIR/apps/judge-entry-web/dist"
 fi
 if [[ -d "$WEB_DIST" ]]; then
-  UPLOAD_JSON="$(aidap_cli pages upload "$WEB_DIST" "${SUPA_FLAGS[@]}" -o json)"
+  WEB_ZIP="$(mktemp -u "${TMPDIR:-/tmp}/dresswell-web-XXXXXX").zip"
+  trap 'rm -f "$WEB_ZIP"' EXIT
+  (cd "$WEB_DIST" && zip -qr "$WEB_ZIP" .)
+  UPLOAD_JSON="$(aidap_cli pages upload "$WEB_ZIP" "${SUPA_FLAGS[@]}" -o json)"
+  rm -f "$WEB_ZIP"
+  trap - EXIT
   RESOURCE_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
@@ -490,44 +495,67 @@ for k in ("ProjectDeployResourceID", "resource_id", "ResourceId", "id"):
         print(d[k]); break
 ' <<<"$UPLOAD_JSON")"
 
-  if [[ -n "$RESOURCE_ID" ]]; then
-    BINDING_JSON="$(aidap_cli pages binding --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
+  if [[ -z "$RESOURCE_ID" ]]; then
+    echo "::error::Failed to obtain IGA Pages ProjectDeployResourceID from pages upload." >&2
+    exit 1
+  fi
+
+  BINDING_JSON="$(aidap_cli pages binding --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
+  PAGES_PROJECT_ID="$(python3 -c '
+import json, sys
+d = json.loads(sys.stdin.read() or "{}")
+p = d.get("PagesProject") or d.get("project") or d
+for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
+    if isinstance(p, dict) and p.get(k):
+        print(p[k]); break
+' <<<"$BINDING_JSON")"
+
+  if [[ -z "$PAGES_PROJECT_ID" ]]; then
+    LIST_JSON="$(aidap_cli pages list "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
     PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
-p = d.get("PagesProject") or d.get("project") or {}
-print(p.get("PagesProjectID") or p.get("ProjectId") or p.get("id") or "")
-' <<<"$BINDING_JSON")"
-
+items = d if isinstance(d, list) else (d.get("Projects") or d.get("projects") or d.get("Items") or [])
+for p in items:
+    if isinstance(p, dict) and (p.get("Name") == "dresswell-web" or p.get("ProjectName") == "dresswell-web" or p.get("PagesProjectName") == "dresswell-web"):
+        for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
+            if p.get(k):
+                print(p[k]); break
+        break
+' <<<"$LIST_JSON")"
     if [[ -z "$PAGES_PROJECT_ID" ]]; then
       CREATE_JSON="$(aidap_cli pages create dresswell-web --resource-id "$RESOURCE_ID" --no-deploy "${SUPA_FLAGS[@]}" -o json)"
       PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
-for k in ("PagesProjectID", "ProjectId", "project_id", "id"):
-    if d.get(k):
-        print(d[k]); break
+p = d.get("PagesProject") or d.get("project") or d
+for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
+    if isinstance(p, dict) and p.get(k):
+        print(p[k]); break
 ' <<<"$CREATE_JSON")"
-      if [[ -n "$PAGES_PROJECT_ID" ]]; then
-        aidap_cli pages bind "$PAGES_PROJECT_ID" \
-          --workspace-id "$WORKSPACE_ID" \
-          --branch-id "$BRANCH_ID" \
-          --framework-prefix VITE_ \
-          "${SUPA_FLAGS[@]}"
-      fi
     fi
-
     if [[ -n "$PAGES_PROJECT_ID" ]]; then
-      aidap_cli pages sync \
+      aidap_cli pages bind "$PAGES_PROJECT_ID" \
         --workspace-id "$WORKSPACE_ID" \
         --branch-id "$BRANCH_ID" \
-        "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
-      aidap_cli pages deploy "$PAGES_PROJECT_ID" \
-        --resource-id "$RESOURCE_ID" \
+        --framework-prefix VITE_ \
         "${SUPA_FLAGS[@]}"
-      echo "  Deployed IGA Pages project: $PAGES_PROJECT_ID"
     fi
   fi
+
+  if [[ -z "$PAGES_PROJECT_ID" ]]; then
+    echo "::error::Failed to resolve or create IGA Pages project 'dresswell-web'." >&2
+    exit 1
+  fi
+
+  aidap_cli pages sync \
+    --workspace-id "$WORKSPACE_ID" \
+    --branch-id "$BRANCH_ID" \
+    "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
+  aidap_cli pages deploy "$PAGES_PROJECT_ID" \
+    --resource-id "$RESOURCE_ID" \
+    "${SUPA_FLAGS[@]}"
+  echo "  Deployed IGA Pages project: $PAGES_PROJECT_ID"
 else
   echo "  client/dist not present; skipping IGA Pages upload."
 fi
