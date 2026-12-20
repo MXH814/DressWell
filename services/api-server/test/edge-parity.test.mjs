@@ -215,7 +215,7 @@ if (!edgeBase || !nestBase) {
       const canReleaseBarrier = new Promise(resolve => { letWriterRelease = resolve; });
 
       const barrierTx = db.$transaction(async tx => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${lockKey})`;
+        await tx.$queryRaw`SELECT (pg_advisory_xact_lock(${lockKey}))::text AS locked`;
         releaseBarrier();
         await canReleaseBarrier;
       });
