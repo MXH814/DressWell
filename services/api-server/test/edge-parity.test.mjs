@@ -185,9 +185,11 @@ if (!edgeBase || !nestBase) {
         }
       }
 
-      // Deterministic two-transaction READ COMMITTED snapshot test: prove that a STABLE call
-      // invoked alongside pg_sleep in a single statement sees the same pre-commit snapshot for
-      // total and items even when a second transaction commits a new item mid-statement.
+      // Deterministic two-transaction READ COMMITTED snapshot test: open a second independent
+      // connection and run a single outer statement that calls STABLE `dresswell_api_read` before
+      // and after `pg_sleep(0.5)`, while another connection commits a new WardrobeItem during the sleep.
+      // Start the slow read first (and wait until pg_stat_activity shows it actively running) so we
+      // never race the connection startup.
       const isolated = await edge.member();
       const actorJson = JSON.stringify({
         userId: isolated.userId,
@@ -195,15 +197,34 @@ if (!edgeBase || !nestBase) {
         authUserId: 'snapshot-test',
       });
       const readInputJson = JSON.stringify({ query: { limit: 50, offset: 0 } });
+      const marker = 'dw_snap_' + randomUUID().replace(/-/g, '');
+      const readerDb = new Db();
+      t.after(() => readerDb.$disconnect());
 
-      const slowReadPromise = db.$queryRaw`
+      const slowReadPromise = readerDb.$queryRaw`
         SELECT
+          ${marker}::text AS marker,
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS before_sleep,
-          (pg_sleep(0.35))::text AS slept,
+          (pg_sleep(0.6))::text AS slept,
           public.dresswell_api_read('listWardrobeItems', ${actorJson}::jsonb, ${readInputJson}::jsonb) AS after_sleep
       `;
 
-      await new Promise(resolve => setTimeout(resolve, 100));
+      // Wait until PostgreSQL actually started executing the slow SELECT statement (and acquired its snapshot).
+      let active = false;
+      for (let i = 0; i < 40; i++) {
+        const procs = await db.$queryRaw`
+          SELECT pid FROM pg_stat_activity
+          WHERE state = 'active' AND query LIKE '%dresswell_api_read%' AND query LIKE '%pg_sleep(0.6)%'
+        `;
+        if (procs.length > 0) {
+          active = true;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.ok(active, 'Expected slow STABLE read statement to be active before committing concurrent write');
+
+      // Commit a new wardrobe item in a separate transaction while the outer SELECT is mid-sleep.
       await db.wardrobeItem.create({
         data: {
           id: randomUUID(),
@@ -218,11 +239,12 @@ if (!edgeBase || !nestBase) {
       const [row] = await slowReadPromise;
       assert.equal(row.before_sleep.data.total, 0);
       assert.equal(row.before_sleep.data.items.length, 0);
-      // Because dresswell_api_read is STABLE, both calls inside the same outer statement share the same snapshot.
+      // Because dresswell_api_read is STABLE, both calls inside the same outer statement share the same snapshot
+      // and do NOT observe the mid-statement commit (whereas a VOLATILE function would see total=1 after sleep).
       assert.equal(row.after_sleep.data.total, 0);
       assert.equal(row.after_sleep.data.items.length, 0);
 
-      // A subsequent statement immediately sees the committed row consistently in both total and items.
+      // A subsequent HTTP request immediately sees the committed row consistently in both total and items.
       const afterCommit = await isolated.call('listWardrobeItems', { query: { limit: 50, offset: 0 } });
       assert.equal(afterCommit.total, 1);
       assert.equal(afterCommit.items.length, 1);
