@@ -144,13 +144,16 @@ class ReadinessChecks(unittest.TestCase):
                   if [[ ! -s "$state" ]]; then
                     echo '{"Result":{"Items":[]}}'
                   else
-                    echo '{"Result":{"Items":[{"Id":"fn_node24","Name":"dresswell-api"}]}}'
+                    echo '{"Result":{"Items":[{"Id":"fn_node24","Name":"dresswell-api","Runtime":"native-node24/v1","CpuStrategy":"request"}]}}'
                   fi
                   ;;
                 CreateFunction)
                   printf 'ARGS:%s\n' "$*" >&2
                   echo 1 >"$state"
                   echo '{"Result":{"Id":"fn_node24"}}'
+                  ;;
+                GetFunction)
+                  echo '{"Result":{"Id":"fn_node24","Name":"dresswell-api","Runtime":"native-node24/v1","CpuStrategy":""}}'
                   ;;
                 *) return 2 ;;
               esac
@@ -161,6 +164,58 @@ class ReadinessChecks(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), "fn_node24")
         self.assertIn("--Runtime native-node24/v1", result.stderr)
         self.assertIn("--CpuStrategy request", result.stderr)
+
+    def test_vefaas_ensure_function_rejects_legacy_runtime_or_cpu_strategy(self):
+        cli = READINESS.with_name("cli.sh")
+        for runtime, cpu_strategy, expected_err in (
+            ("native/v1", "request", "Runtime='native/v1'"),
+            ("native-node24/v1", "always", "CpuStrategy='always'"),
+        ):
+            with self.subTest(runtime=runtime, cpu_strategy=cpu_strategy):
+                result = bash("""
+                    set -eo pipefail
+                    source "$1"
+                    ve() {
+                      case "$2" in
+                        ListFunctions)
+                          printf '{"Result":{"Items":[{"Id":"fn_old","Name":"dresswell-api","Runtime":"%s","CpuStrategy":"%s"}]}}\n' "$RT" "$CPU"
+                          ;;
+                        GetFunction)
+                          printf '{"Result":{"Id":"fn_old","Name":"dresswell-api","Runtime":"%s","CpuStrategy":"%s"}}\n' "$RT" "$CPU"
+                          ;;
+                        *) return 2 ;;
+                      esac
+                    }
+                    RT="$2" CPU="$3" aidap_ensure_api_function --region cn-beijing
+                """, str(cli), runtime, cpu_strategy)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected_err, result.stderr)
+                self.assertIn("DeleteFunction --Id fn_old", result.stderr)
+
+    def test_vefaas_ensure_function_reuses_matching_existing_function(self):
+        cli = READINESS.with_name("cli.sh")
+        result = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$2" in
+                ListFunctions)
+                  echo '{"Result":{"Items":[{"Id":"fn_ok","Name":"dresswell-api","Runtime":"native-node24/v1","CpuStrategy":"request"}]}}'
+                  ;;
+                GetFunction)
+                  echo '{"Result":{"Id":"fn_ok","Name":"dresswell-api","Runtime":"native-node24/v1","CpuStrategy":"request"}}'
+                  ;;
+                CreateFunction)
+                  echo 'should not recreate' >&2
+                  return 9
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_api_function --region cn-beijing
+        """, str(cli))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "fn_ok")
 
     def test_vefaas_release_wait_handles_done_and_failed(self):
         cli = READINESS.with_name("cli.sh")
@@ -254,6 +309,205 @@ class ReadinessChecks(unittest.TestCase):
         """, str(cli))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BalanceNotEnough", result.stderr)
+
+    def test_apig_binding_reuses_valid_existing_upstream_and_route_without_mutation(self):
+        cli = READINESS.with_name("cli.sh")
+        result = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[{"Id":"gw_1","Name":"dresswell-gw","Status":"Running"}]}}'
+                  ;;
+                apig:ListGatewayServices)
+                  echo '{"Result":{"Items":[{"Id":"svc_1","Name":"dresswell-api-service"}]}}'
+                  ;;
+                apig:ListUpstreams)
+                  echo '{"Result":{"Items":[{"Id":"up_1","Name":"dresswell-api"}]}}'
+                  ;;
+                apig:GetUpstream)
+                  echo '{"Result":{"Upstream":{"Id":"up_1","Name":"dresswell-api","SourceType":"VeFaas","UpstreamSpec":{"VeFaas":{"FunctionId":"fn_new"}}}}}'
+                  ;;
+                apig20221112:ListRoutes)
+                  echo '{"Result":{"Items":[{"Id":"rt_1","Name":"dresswell-api-root"}]}}'
+                  ;;
+                apig20221112:GetRoute)
+                  echo '{"Result":{"Route":{"Id":"rt_1","Name":"dresswell-api-root","Enable":true,"UpstreamList":[{"UpstreamId":"up_1","Weight":100}],"MatchRule":{"Path":{"MatchType":"Prefix","MatchContent":"/"},"Method":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"]}}}}'
+                  ;;
+                apig:UpdateUpstream|apig20221112:UpdateRoute|apig:CreateUpstream|apig20221112:CreateRoute)
+                  echo "unexpected write $1:$2" >&2
+                  return 9
+                  ;;
+                apig:GetGatewayService)
+                  echo '{"Result":{"GatewayService":{"Id":"svc_1","Domains":[{"Domain":"svc1.apig-cn-beijing.volces.com"}]}}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_new dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "https://svc1.apig-cn-beijing.volces.com")
+
+    def test_apig_binding_reconciles_stale_upstream_and_disabled_route_and_verifies_readback(self):
+        cli = READINESS.with_name("cli.sh")
+        reconciled = bash("""
+            set -eo pipefail
+            source "$1"
+            up_state="$(mktemp)"
+            rt_state="$(mktemp)"
+            trap 'rm -f "$up_state" "$rt_state"' EXIT
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[{"Id":"gw_1","Name":"dresswell-gw","Status":"Running"}]}}'
+                  ;;
+                apig:ListGatewayServices)
+                  echo '{"Result":{"Items":[{"Id":"svc_1","Name":"dresswell-api-service"}]}}'
+                  ;;
+                apig:ListUpstreams)
+                  echo '{"Result":{"Items":[{"Id":"up_1","Name":"dresswell-api"}]}}'
+                  ;;
+                apig:GetUpstream)
+                  if [[ ! -s "$up_state" ]]; then
+                    echo '{"Result":{"Upstream":{"Id":"up_1","Name":"dresswell-api","SourceType":"VeFaas","UpstreamSpec":{"VeFaas":{"FunctionId":"fn_old"}}}}}'
+                  else
+                    echo '{"Result":{"Upstream":{"Id":"up_1","Name":"dresswell-api","SourceType":"VeFaas","UpstreamSpec":{"VeFaas":{"FunctionId":"fn_new"}}}}}'
+                  fi
+                  ;;
+                apig:UpdateUpstream)
+                  printf 'UPDATE_UP:%s\n' "$*" >&2
+                  echo 1 >"$up_state"
+                  echo '{"Result":{"Id":"up_1"}}'
+                  ;;
+                apig20221112:ListRoutes)
+                  echo '{"Result":{"Items":[{"Id":"rt_1","Name":"dresswell-api-root"}]}}'
+                  ;;
+                apig20221112:GetRoute)
+                  if [[ ! -s "$rt_state" ]]; then
+                    echo '{"Result":{"Route":{"Id":"rt_1","Name":"dresswell-api-root","Enable":false,"UpstreamList":[{"UpstreamId":"up_other","Weight":100}],"MatchRule":{"Path":{"MatchType":"Prefix","MatchContent":"/old"},"Method":["GET"]}}}}'
+                  else
+                    echo '{"Result":{"Route":{"Id":"rt_1","Name":"dresswell-api-root","Enable":true,"UpstreamList":[{"UpstreamId":"up_1","Weight":100}],"MatchRule":{"Path":{"MatchType":"Prefix","MatchContent":"/"},"Method":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"]}}}}'
+                  fi
+                  ;;
+                apig20221112:UpdateRoute)
+                  printf 'UPDATE_RT:%s\n' "$*" >&2
+                  echo 1 >"$rt_state"
+                  echo '{"Result":{"Id":"rt_1"}}'
+                  ;;
+                apig:GetGatewayService)
+                  echo '{"Result":{"GatewayService":{"Id":"svc_1","Domains":[{"Domain":"svc1.apig-cn-beijing.volces.com"}]}}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_new dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertEqual(reconciled.returncode, 0, reconciled.stderr)
+        self.assertEqual(reconciled.stdout.strip(), "https://svc1.apig-cn-beijing.volces.com")
+        self.assertIn("UPDATE_UP:", reconciled.stderr)
+        self.assertIn("fn_new", reconciled.stderr)
+        self.assertIn("UPDATE_RT:", reconciled.stderr)
+
+        still_stale = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[{"Id":"gw_1","Name":"dresswell-gw","Status":"Running"}]}}'
+                  ;;
+                apig:ListGatewayServices)
+                  echo '{"Result":{"Items":[{"Id":"svc_1","Name":"dresswell-api-service"}]}}'
+                  ;;
+                apig:ListUpstreams)
+                  echo '{"Result":{"Items":[{"Id":"up_1","Name":"dresswell-api"}]}}'
+                  ;;
+                apig:GetUpstream)
+                  echo '{"Result":{"Upstream":{"Id":"up_1","Name":"dresswell-api","SourceType":"VeFaas","UpstreamSpec":{"VeFaas":{"FunctionId":"fn_old"}}}}}'
+                  ;;
+                apig:UpdateUpstream)
+                  echo '{"Result":{"Id":"up_1"}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_new dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertNotEqual(still_stale.returncode, 0)
+        self.assertIn("still does not target VeFaas function fn_new", still_stale.stderr)
+
+        route_still_disabled = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[{"Id":"gw_1","Name":"dresswell-gw","Status":"Running"}]}}'
+                  ;;
+                apig:ListGatewayServices)
+                  echo '{"Result":{"Items":[{"Id":"svc_1","Name":"dresswell-api-service"}]}}'
+                  ;;
+                apig:ListUpstreams)
+                  echo '{"Result":{"Items":[{"Id":"up_1","Name":"dresswell-api"}]}}'
+                  ;;
+                apig:GetUpstream)
+                  echo '{"Result":{"Upstream":{"Id":"up_1","Name":"dresswell-api","SourceType":"VeFaas","UpstreamSpec":{"VeFaas":{"FunctionId":"fn_new"}}}}}'
+                  ;;
+                apig20221112:ListRoutes)
+                  echo '{"Result":{"Items":[{"Id":"rt_1","Name":"dresswell-api-root"}]}}'
+                  ;;
+                apig20221112:GetRoute)
+                  echo '{"Result":{"Route":{"Id":"rt_1","Name":"dresswell-api-root","Enable":false,"UpstreamList":[{"UpstreamId":"up_other","Weight":100}],"MatchRule":{"Path":{"MatchType":"Prefix","MatchContent":"/"},"Method":["GET"]}}}}'
+                  ;;
+                apig20221112:UpdateRoute)
+                  echo '{"Result":{"Id":"rt_1"}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_new dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertNotEqual(route_still_disabled.returncode, 0)
+        self.assertIn("still does not match required binding", route_still_disabled.stderr)
+
+    def test_apig_binding_fails_when_create_route_returns_empty_id(self):
+        cli = READINESS.with_name("cli.sh")
+        result = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[{"Id":"gw_1","Name":"dresswell-gw","Status":"Running"}]}}'
+                  ;;
+                apig:ListGatewayServices)
+                  echo '{"Result":{"Items":[{"Id":"svc_1","Name":"dresswell-api-service"}]}}'
+                  ;;
+                apig:ListUpstreams)
+                  echo '{"Result":{"Items":[]}}'
+                  ;;
+                apig:CreateUpstream)
+                  echo '{"Result":{"Id":"up_1"}}'
+                  ;;
+                apig20221112:ListRoutes)
+                  echo '{"Result":{"Items":[]}}'
+                  ;;
+                apig20221112:CreateRoute)
+                  echo '{"Result":{}}'
+                  ;;
+                apig:GetGatewayService)
+                  echo '{"Result":{"GatewayService":{"Id":"svc_1","Domains":[{"Domain":"svc1.apig-cn-beijing.volces.com"}]}}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_new dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Failed to obtain APIG Route ID", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
 
 
 if __name__ == "__main__":
