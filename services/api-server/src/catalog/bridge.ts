@@ -246,11 +246,6 @@ export async function projectPoolCandidatesToCatalog(db: PrismaClient, input: Po
     for (const row of rows) {
       const suffix = row.externalId ? `${row.platform}-${row.externalId}` : row.id;
       const quoteId = `pool-${input.product.id}-${suffix}`;
-      const existing = await tx.priceQuote.findUnique({ where: { id: quoteId }, select: { evidence: true } });
-      if (existing?.evidence === 'verified') {
-        skippedVerified += 1;
-        continue;
-      }
       let listPriceMinor: bigint | null = null;
       try {
         listPriceMinor = parseMinorCny(row.priceAmount, row.currency);
@@ -259,33 +254,40 @@ export async function projectPoolCandidatesToCatalog(db: PrismaClient, input: Po
       }
       const inventory = INVENTORIES.has(row.stockStatus) ? row.stockStatus : 'unknown';
       const platform = PLATFORM_RE.test(row.platform) ? row.platform : 'other';
-      await tx.priceQuote.upsert({
-        where: { id: quoteId },
-        create: {
+      const historicalData = {
+        platform,
+        shopName: row.shopName ?? '',
+        sourceUrl: row.productUrl,
+        listPriceMinor,
+        inventory,
+      };
+      // Guard at write time so a concurrent verified import cannot be overwritten by a stale historical projection.
+      const inserted = await tx.priceQuote.createMany({
+        data: [{
           id: quoteId,
           productId: input.product.id,
           variantId: null,
-          platform,
-          shopName: row.shopName ?? '',
-          sourceUrl: row.productUrl,
-          listPriceMinor,
+          ...historicalData,
           shippingMinor: null,
           couponMinor: null,
           couponCondition: null,
-          inventory,
           status: 'active',
           evidence: 'historical',
           verifiedAt: null,
           validUntil: null,
-        },
-        update: {
-          platform,
-          shopName: row.shopName ?? '',
-          sourceUrl: row.productUrl,
-          listPriceMinor,
-          inventory,
-        },
+        }],
+        skipDuplicates: true,
       });
+      if (!inserted.count) {
+        const updated = await tx.priceQuote.updateMany({
+          where: { id: quoteId, evidence: 'historical' },
+          data: historicalData,
+        });
+        if (!updated.count) {
+          skippedVerified += 1;
+          continue;
+        }
+      }
       projected += 1;
     }
 

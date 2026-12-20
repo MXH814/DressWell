@@ -490,6 +490,116 @@ test('verified imports preserve maintenance decisions, evidence and atomicity', 
       [['chest', 'missing', null]],
     );
   });
+
+  await t.test('interleaved historical projection never overwrites a concurrently committed verified quote', async () => {
+    const { item, quote, variant, compare } = sample();
+    const ref = { platform: 'tmall', externalId: randomUUID() };
+    const staleUrl = 'https://example.com/stale-pool-offer';
+    const verifiedUrl = 'https://example.com/verified-159-offer';
+    await db.product.create({
+      data: {
+        ...ref,
+        id: randomUUID(),
+        title: '旧历史池快照',
+        stockStatus: 'out_of_stock',
+        priceAmount: '9.00',
+        shopName: '旧池店铺',
+        productUrl: staleUrl,
+        tagStatus: 'pending',
+      },
+    });
+    const sharedQuoteId = `pool-${item.id}-${ref.platform}-${ref.externalId}`;
+    quote.id = sharedQuoteId;
+    quote.shopName = '核验旗舰店';
+    quote.sourceUrl = verifiedUrl;
+    quote.listPrice = '159.00';
+    quote.shipping = '0.00';
+    quote.coupon = '0.00';
+    quote.inventory = 'in_stock';
+    quote.poolRef = ref;
+
+    // 1. Seed initial historical quote at 9 CNY.
+    const initialProj = await projectPoolCandidatesToCatalog(db, {
+      product: {
+        id: item.id,
+        styleCode: item.styleCode,
+        title: item.title,
+        category: item.category,
+        variants: [{ id: variant.id, color: variant.color, size: variant.size }],
+      },
+      poolKeys: [ref],
+    });
+    assert.equal(initialProj.projectedHistoricalQuotes, 1);
+    assert.equal(initialProj.skippedVerifiedQuotes, 0);
+
+    // 2. Interleave two real PostgreSQL transactions: pause historical projection after it reads the pool row
+    //    (when the quote is still historical 9 CNY), commit the verified 159 CNY sync in a second transaction,
+    //    then resume the historical projection write.
+    let reachedPoolRead;
+    let allowProjectionWrite;
+    const poolReadReady = new Promise(resolve => { reachedPoolRead = resolve; });
+    const projectionCanProceed = new Promise(resolve => { allowProjectionWrite = resolve; });
+
+    const interleavedDb = {
+      $transaction(fn) {
+        return db.$transaction(async tx => {
+          const wrappedTx = new Proxy(tx, {
+            get(target, prop, receiver) {
+              if (prop !== 'product') return Reflect.get(target, prop, receiver);
+              return new Proxy(target.product, {
+                get(pTarget, pProp, pReceiver) {
+                  if (pProp !== 'findMany') return Reflect.get(pTarget, pProp, pReceiver);
+                  return async (...args) => {
+                    const rows = await pTarget.findMany(...args);
+                    reachedPoolRead();
+                    await projectionCanProceed;
+                    return rows;
+                  };
+                },
+              });
+            },
+          });
+          return fn(wrappedTx);
+        });
+      },
+    };
+
+    const staleProjectionPromise = projectPoolCandidatesToCatalog(interleavedDb, {
+      product: {
+        id: item.id,
+        styleCode: item.styleCode,
+        title: item.title,
+        category: item.category,
+        variants: [{ id: variant.id, color: variant.color, size: variant.size }],
+      },
+      poolKeys: [ref],
+    });
+
+    await poolReadReady;
+    const verifiedSync = await syncVerifiedCatalogBundle(db, { requirePoolMatch: true, items: [item] });
+    assert.equal(verifiedSync.quotesSynced, 1);
+    allowProjectionWrite();
+
+    const projResult = await staleProjectionPromise;
+    assert.equal(projResult.projectedHistoricalQuotes, 0);
+    assert.equal(projResult.skippedVerifiedQuotes, 1);
+
+    const persisted = await db.priceQuote.findUnique({ where: { id: sharedQuoteId } });
+    assert.ok(persisted);
+    assert.equal(persisted.evidence, 'verified');
+    assert.equal(persisted.listPriceMinor, 15900n);
+    assert.equal(persisted.shopName, '核验旗舰店');
+    assert.equal(persisted.sourceUrl, verifiedUrl);
+    assert.equal(persisted.inventory, 'in_stock');
+
+    const compared = await compare();
+    assert.equal(compared.mode, 'single_platform');
+    assert.equal(compared.validQuotes.length, 1);
+    assert.equal(compared.validQuotes[0].quoteId, sharedQuoteId);
+    assert.equal(compared.validQuotes[0].payableMinor, 15900);
+    assert.equal(compared.validQuotes[0].shopName, '核验旗舰店');
+    assert.equal(compared.validQuotes[0].sourceUrl, verifiedUrl);
+  });
 });
 
 test('DW-101 acceptance fixture is isolated to acceptance_fixture mode and matches v0.2 scenarios', async t => {
