@@ -171,7 +171,10 @@ class ReadinessChecks(unittest.TestCase):
                         work="$(mktemp -d)"
                         trap 'rm -rf "$work"' EXIT
                         mkdir -p "$work/bin" "$work/repo/infra/aidap" "$work/repo/supabase/functions/api-proxy" \
-                          "$work/repo/supabase/functions/aidap-health" "$work/repo/services/api-server/dist/src"
+                          "$work/repo/supabase/functions/aidap-health" "$work/repo/services/api-server/dist/src" \
+                          "$work/repo/client/dist/assets"
+                        printf '<!doctype html><html><body>DressWell</body></html>\n' >"$work/repo/client/dist/index.html"
+                        printf 'console.log("ok");\n' >"$work/repo/client/dist/assets/app.js"
                         cp "$1" "$work/repo/infra/aidap/bootstrap-cloud.sh"
                         cp "$(dirname "$1")/cli.sh" "$work/repo/infra/aidap/cli.sh"
                         cp "$(dirname "$1")/readiness.sh" "$work/repo/infra/aidap/readiness.sh"
@@ -188,6 +191,7 @@ JSON
 print("stub pool verified")
 PY
                         vefaas_log="$work/vefaas.calls"
+                        pages_log="$work/pages.calls"
                         cat >"$work/bin/ve" <<EOF
 #!/usr/bin/env bash
 if [[ "\$1" == "vefaas" ]]; then
@@ -213,12 +217,35 @@ JSON
   *) echo '{}' ;;
 esac
 EOF
-                        cat >"$work/bin/byted-supabase-cli" <<'EOF'
+                        cat >"$work/bin/byted-supabase-cli" <<EOF
 #!/usr/bin/env bash
-case "$1:$2" in
+case "\$1:\$2" in
   branches:list) echo '{"branches":[{"BranchId":"br-zappy-cow-0c18ba64","BranchStatus":"Running"}]}' ;;
   db:query) echo '{"rows":[{"cnt":1}]}' ;;
   storage:buckets) echo '[]' ;;
+  pages:upload)
+    if [[ -d "\$3" || ! -f "\$3" ]]; then
+      echo "pages resource path \\"\$3\\" is not a regular file" >&2
+      exit 1
+    fi
+    python3 -c 'import sys, zipfile; names=sorted(zipfile.ZipFile(sys.argv[1]).namelist()); assert names == ["assets/app.js", "index.html"], names' "\$3"
+    echo "upload:\$3" >>"$pages_log"
+    echo '{"ProjectDeployResourceID":"res_zip_123"}'
+    ;;
+  pages:binding) echo '{}' ;;
+  pages:list) echo '{"Projects":[]}' ;;
+  pages:create)
+    echo "create:\$3:\$4:\$5" >>"$pages_log"
+    echo '{"PagesProjectID":"pg_proj_1"}'
+    ;;
+  pages:bind)
+    echo "bind:\$3" >>"$pages_log"
+    echo '{}'
+    ;;
+  pages:deploy)
+    echo "deploy:\$3:\$4:\$5" >>"$pages_log"
+    echo '{}'
+    ;;
   *) echo '{}' ;;
 esac
 EOF
@@ -235,6 +262,10 @@ EOF
                           DEPLOY_VEFAAS_API="false" \
                           bash "$work/repo/infra/aidap/bootstrap-cloud.sh"
                         test ! -e "$vefaas_log"
+                        grep -q '^upload:.*\.zip$' "$pages_log"
+                        grep -q '^create:dresswell-web:--resource-id:res_zip_123$' "$pages_log"
+                        grep -q '^bind:pg_proj_1$' "$pages_log"
+                        grep -q '^deploy:pg_proj_1:--resource-id:res_zip_123$' "$pages_log"
                         ''',
                         "_",
                         str(bootstrap),
