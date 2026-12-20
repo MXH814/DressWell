@@ -6,7 +6,7 @@ export type Slot = {
   locked: boolean;
   availability: string;
   snapshot: { title: string };
-  image: { signedUrl: string | null } | null;
+  image: { assetId: string; signedUrl: string | null; expiresAt: string | null } | null;
 };
 type Suggestion = { slots: Slot[]; missing: { position: string; reason: string }[] };
 
@@ -45,13 +45,19 @@ export async function startSession(credentials: { email: string; password: strin
   return { accessToken: result.accessToken, refreshToken: result.refreshToken };
 }
 
+function validImage(image: Slot['image']) {
+  if (image === null) return true;
+  return typeof image?.assetId === 'string' && image.assetId.trim().length > 0 &&
+    (image.signedUrl === null || typeof image.signedUrl === 'string') &&
+    (image.expiresAt === null || typeof image.expiresAt === 'string');
+}
+
 function validSlot(slot: Slot) {
   const source = slot?.source;
   const id = source?.type === 'wardrobe' ? source.itemId : source?.type === 'candidate' ? source.candidateId : null;
   return typeof id === 'string' && id.length > 0 && typeof slot.position === 'string' &&
     typeof slot.locked === 'boolean' && typeof slot.snapshot?.title === 'string' &&
-    typeof slot.availability === 'string' && (slot.image === null || slot.image?.signedUrl === null ||
-      typeof slot.image?.signedUrl === 'string');
+    typeof slot.availability === 'string' && validImage(slot.image);
 }
 
 function sameSource(a: Source, b: Source) {
@@ -80,7 +86,7 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
   if (!current) return data;
   const missingShoes = data.missing.some(m => m.position === 'shoes');
   const returned = new Map(data.slots.map(slot => [slot.position, slot]));
-  const mismatch = () => new Error('换鞋结果与当前搭配不符，已保留原搭配。');
+  const mismatch = () => new Error('换鞋结果与当前搭配不符，已保留原搭配，请重试。');
   if (returned.size !== current.length) throw mismatch();
   const slots = current.map(slot => {
     const next = returned.get(slot.position);
@@ -91,6 +97,8 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
       return next;
     }
     if (!unchanged || (slot.position !== 'shoes' && !next.locked)) throw mismatch();
+    // A renewed signature can change the URL, but a retained item must keep its photo.
+    if (slot.image?.assetId !== next.image?.assetId) throw mismatch();
     return { ...slot, image: next.image };
   });
   return { slots, missing: data.missing };
