@@ -79,10 +79,13 @@ CLIENT_DIR=/path/to/DressWell/client BROWSER_CHANNEL=chrome npm run api:selftest
 
 ## 切到共享环境前
 
-完整发布前，在 GitHub Actions 的仓库密钥中设置 `UPSTREAM_API_BASE_URL`，指向 Edge 能访问的 NestJS 服务根地址。地址末尾省略 `/api/v1`，并与网关自身的地址区分。[Edge 网关](../../supabase/functions/api-proxy/index.ts) 会自行拼接路径。
+共享云端（方案 A：火山引擎 `AIDAP + veFaaS + Serverless APIG`）的完整发布有两种上游绑定方式，地址末尾均省略 `/api/v1` 并与 AIDAP 网关自身域名区分，[Edge 网关](../../supabase/functions/api-proxy/index.ts)会自行拼接路径：
 
-- 检出包含 `services/api-server/package.json` 的版本时，发布脚本要求 Linux 构建产物和有效的上游地址。函数创建后仍查不到 ID 会停止发布。
-- 发布结束后，经网关读取 `GET /api/v1/public/examples`，确认能取到带单品的 `everyday-denim`。若健康检查返回 200、公开示例返回 `503 UPSTREAM_API_NOT_BOUND`，先核对上游服务和网关绑定，再验收登录后的接口。
+1. **自动绑定火山 Serverless APIG（默认推荐）**：确保火山账号 `2131329250` 可用余额 ≥ ¥100（满足 Serverless APIG 开通门槛）且 AIDAP 实例已开启，发布脚本会自动创建/更新 `dresswell-api`（`native-node24/v1`、`CpuStrategy=request`、`MinInstance=0`），通过 `GenTempTosObjectUrl` 上传生产瘦身包并轮询发布至 `done`，再自动创建/复用 `dresswell-gw` 及其 `GatewayService`、`VeFaas Upstream`、全方法 `/` `Route`，读取默认公网域名并写入 `api-proxy` 的 `UPSTREAM_API_BASE_URL`。
+2. **显式指定外部上游根地址**：在 GitHub Actions 仓库密钥中设置 `UPSTREAM_API_BASE_URL`，指向 Edge 可访问的 NestJS 服务根地址。
+
+- 检出包含 `services/api-server/package.json` 的版本时，发布脚本要求 Linux 构建产物；函数创建失败、发布失败、或既无有效 `UPSTREAM_API_BASE_URL` 也无法开通 Serverless APIG 时都会立即停止发布，绝不静默降级为 Edge-only。
+- 发布结束后，经网关读取 `GET /api/v1/public/examples`，确认能取到带单品的 `everyday-denim`，并核验 `/api/v1/product-pool/stats`（Edge 原生承载）保持可用。若健康检查返回 200、公开示例返回 `503 UPSTREAM_API_NOT_BOUND`，先核对上游服务和网关绑定，再验收登录后的接口。
 - 仅包含基础设施的旧检出沿用原健康检查。该路径不会把缺省的上游地址写为空值。
 
 联调时先在目标环境用专用成员账号检查登录、个人预览、换鞋和私有图片读取。记录接口版本、客户端提交、时间、响应状态、耗时和必要的 `requestId`。另行验证网关对业务接口的转发与数据库迁移状态。

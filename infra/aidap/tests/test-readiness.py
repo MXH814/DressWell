@@ -131,6 +131,130 @@ class ReadinessChecks(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if api_status == 200 else 1)
                 print(f"Readiness probe, API {expected_code}: {elapsed:.0f} ms")
 
+    def test_vefaas_ensure_function_defaults_to_native_node24(self):
+        cli = READINESS.with_name("cli.sh")
+        result = bash("""
+            set -eo pipefail
+            source "$1"
+            state="$(mktemp)"
+            trap 'rm -f "$state"' EXIT
+            ve() {
+              case "$2" in
+                ListFunctions)
+                  if [[ ! -s "$state" ]]; then
+                    echo '{"Result":{"Items":[]}}'
+                  else
+                    echo '{"Result":{"Items":[{"Id":"fn_node24","Name":"dresswell-api"}]}}'
+                  fi
+                  ;;
+                CreateFunction)
+                  printf 'ARGS:%s\n' "$*" >&2
+                  echo 1 >"$state"
+                  echo '{"Result":{"Id":"fn_node24"}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_api_function --region cn-beijing
+        """, str(cli))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "fn_node24")
+        self.assertIn("--Runtime native-node24/v1", result.stderr)
+        self.assertIn("--CpuStrategy request", result.stderr)
+
+    def test_vefaas_release_wait_handles_done_and_failed(self):
+        cli = READINESS.with_name("cli.sh")
+        ok_run = bash("""
+            set -eo pipefail
+            source "$1"
+            VEFAAS_RELEASE_POLL_SECONDS=0
+            state="$(mktemp)"
+            trap 'rm -f "$state"' EXIT
+            ve() {
+              if [[ ! -s "$state" ]]; then
+                echo 1 >"$state"
+                echo '{"Result":{"Status":"inprogress"}}'
+              else
+                echo '{"Result":{"Status":"done"}}'
+              fi
+            }
+            aidap_wait_api_release fn_1
+        """, str(cli))
+        self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+
+        fail_run = bash("""
+            set -eo pipefail
+            source "$1"
+            VEFAAS_RELEASE_POLL_SECONDS=0
+            ve() {
+              echo '{"Result":{"Status":"failed","StatusMessage":"crash on boot"}}'
+            }
+            aidap_wait_api_release fn_1
+        """, str(cli))
+        self.assertNotEqual(fail_run.returncode, 0)
+        self.assertIn("crash on boot", fail_run.stderr)
+
+    def test_apig_binding_reuses_running_gateway_and_extracts_public_domain(self):
+        cli = READINESS.with_name("cli.sh")
+        result = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[{"Id":"gw_1","Name":"dresswell-gw","Status":"Running"}]}}'
+                  ;;
+                apig:ListGatewayServices)
+                  echo '{"Result":{"Items":[]}}'
+                  ;;
+                apig:CreateGatewayService)
+                  echo '{"Result":{"Id":"svc_1"}}'
+                  ;;
+                apig:ListUpstreams)
+                  echo '{"Result":{"Items":[]}}'
+                  ;;
+                apig:CreateUpstream)
+                  echo '{"Result":{"Id":"up_1"}}'
+                  ;;
+                apig20221112:ListRoutes)
+                  echo '{"Result":{"Items":[]}}'
+                  ;;
+                apig20221112:CreateRoute)
+                  echo '{"Result":{"Id":"rt_1"}}'
+                  ;;
+                apig:GetGatewayService)
+                  echo '{"Result":{"GatewayService":{"Id":"svc_1","Domains":[{"Domain":"inner.ivolces.com"},{"Domain":"svc1.apig-cn-beijing.volces.com"}]}}}'
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_1 dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "https://svc1.apig-cn-beijing.volces.com")
+
+    def test_apig_binding_fails_when_balance_blocks_gateway_creation(self):
+        cli = READINESS.with_name("cli.sh")
+        result = bash("""
+            set -eo pipefail
+            source "$1"
+            ve() {
+              case "$1:$2" in
+                apig:ListGateways)
+                  echo '{"Result":{"Items":[]}}'
+                  ;;
+                apig:CreateGateway)
+                  echo 'BalanceNotEnough: less than 100 yuan' >&2
+                  return 1
+                  ;;
+                *) return 2 ;;
+              esac
+            }
+            aidap_ensure_apig_binding fn_1 dresswell-gw cn-beijing vpc-1 sub-1 --region cn-beijing
+        """, str(cli))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BalanceNotEnough", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

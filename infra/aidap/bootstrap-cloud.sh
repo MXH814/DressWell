@@ -29,7 +29,9 @@ if [[ -f "$ROOT_DIR/services/api-server/package.json" ]]; then
     echo "::error::Full deployment requires a built Linux API bundle." >&2
     exit 1
   fi
-  aidap_validate_upstream "${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
+  if [[ -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
+    aidap_validate_upstream "${SUPABASE_URL:-https://${BRANCH_ID}.supabase.aidap-global.${REGION}.volces.com}"
+  fi
 fi
 echo "Deployment mode: $DEPLOY_MODE"
 
@@ -49,6 +51,15 @@ log() {
 # ============================================================================
 : "${MAINTENANCE_API_TOKEN:?Missing MAINTENANCE_API_TOKEN for product imports}"
 log "1/8 Checking AIDAP Workspace ($WORKSPACE_ID) & Account Status..."
+
+if [[ "$DEPLOY_MODE" == full && -z "${UPSTREAM_API_BASE_URL:-}" ]]; then
+  if [[ -z "$(aidap_apig_running_gateway_id "dresswell-gw" "${VE_FLAGS[@]}" 2>/dev/null || true)" ]]; then
+    if [[ -z "$VPC_ID" || -z "$SUBNET_ID" ]]; then
+      echo "::error::Set UPSTREAM_API_BASE_URL or provide AIDAP_VPC_ID and AIDAP_SUBNET_ID to provision Serverless APIG." >&2
+      exit 1
+    fi
+  fi
+fi
 
 WS_STATUS="$(ve aidap DescribeWorkspaceDetail --WorkspaceId "$WORKSPACE_ID" "${VE_FLAGS[@]}" --query "Result.Workspace.WorkspaceStatus" --output text)"
 echo "Current WorkspaceStatus: $WS_STATUS"
@@ -286,31 +297,46 @@ export CHAT_MODEL_NAME="${CHAT_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
 export CHAT_MODEL_API_KEY="${CHAT_MODEL_API_KEY:-$AI_GW_KEY}"
 
 # ============================================================================
-# 5. Deploy NestJS `services/api-server` to veFaaS (+ Serverless APIG if ready)
+# 5. Deploy NestJS `services/api-server` to veFaaS (+ Serverless APIG binding)
 # ============================================================================
 log "5/8 Checking NestJS API Server Cloud Compute Deployment (veFaaS)..."
 
 if [[ "$DEPLOY_MODE" == full ]]; then
-  if [[ -n "${VOLCENGINE_ACCESS_KEY:-}" && -n "${VOLCENGINE_SECRET_KEY:-}" ]]; then
-    VOLCENGINE_REGION="$REGION" ve vefaas login --region "$REGION" --yes >/dev/null
-  fi
   FUNC_ID="$(aidap_ensure_api_function "${VE_FLAGS[@]}")"
   STAGE_DIR="$(mktemp -d)"
   cp -R "$ROOT_DIR/services/api-server/dist" "$STAGE_DIR/dist"
   cp -R "$ROOT_DIR/services/api-server/prisma" "$STAGE_DIR/prisma"
   cp "$ROOT_DIR/services/api-server/package.json" "$STAGE_DIR/package.json"
-  cp -R "$ROOT_DIR/node_modules" "$STAGE_DIR/node_modules"
+
+  # Install production-only runtime dependencies and generate the Linux Prisma client
+  # so the veFaaS ZIP stays compact and runs cleanly on Debian 11 / Node 24.
+  PROD_STAGE="$(mktemp -d)"
+  cp "$ROOT_DIR/package.json" "$PROD_STAGE/package.json"
+  cp "$ROOT_DIR/package-lock.json" "$PROD_STAGE/package-lock.json"
+  mkdir -p "$PROD_STAGE/services/api-server"
+  cp "$ROOT_DIR/services/api-server/package.json" "$PROD_STAGE/services/api-server/package.json"
+  cp -R "$ROOT_DIR/services/api-server/prisma" "$PROD_STAGE/services/api-server/prisma"
+  (
+    cd "$PROD_STAGE"
+    npm ci --omit=dev --no-audit --no-fund >/dev/null
+  )
+  cp -R "$PROD_STAGE/node_modules" "$STAGE_DIR/node_modules"
+  rm -rf "$STAGE_DIR/node_modules/.prisma"
+  cp -R "$ROOT_DIR/node_modules/.prisma" "$STAGE_DIR/node_modules/.prisma"
+  rm -rf "$PROD_STAGE"
 
   cat >"$STAGE_DIR/run.sh" <<'RUNSH'
 #!/usr/bin/env bash
 set -euo pipefail
-export API_SERVER_PORT="${PORT:-8000}"
+cd "$(dirname "$0")"
+export API_SERVER_PORT="${_FAAS_RUNTIME_PORT:-${PORT:-8000}}"
 exec node dist/src/main.js
 RUNSH
   chmod +x "$STAGE_DIR/run.sh"
 
   ZIP_PATH="$(mktemp -u).zip"
   (cd "$STAGE_DIR" && zip -qr "$ZIP_PATH" .)
+  echo "  Bundled veFaaS package: $(wc -c < "$ZIP_PATH" | tr -d ' ') bytes"
 
   ENV_JSON="$(python3 - <<'PY'
 import json, os
@@ -340,35 +366,38 @@ print(json.dumps(envs))
 PY
 )"
 
-  ZIP_BYTES="$(wc -c < "$ZIP_PATH" | tr -d ' ')"
-  UPLOAD_URL="$(ve vefaas GetCodeUploadAddress "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --ContentLength "$ZIP_BYTES" 2>/dev/null | python3 -c '
-import json, sys
-res = json.loads(sys.stdin.read() or "{}").get("Result", {})
-print(res.get("UploadAddress") or res.get("InnerAddress") or "")
-' || true)"
-  if [[ -n "$UPLOAD_URL" ]]; then
-    curl -fsSL -X PUT -H "Content-Length: $ZIP_BYTES" --upload-file "$ZIP_PATH" "$UPLOAD_URL" >/dev/null
-  else
-    ve vefaas push --id "$FUNC_ID" --source "$ZIP_PATH" --region "$REGION" --yes
-  fi
-  UPDATE_BODY="$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "SourceType": "tos", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")"
-  ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$UPDATE_BODY" >/dev/null 2>&1 || \
-    ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$(python3 -c 'import json,sys; print(json.dumps({"Id": sys.argv[1], "Port": 8000, "Command": "bash ./run.sh", "Envs": json.loads(sys.argv[2])}))' "$FUNC_ID" "$ENV_JSON")" >/dev/null
-  ve vefaas Release "${VE_FLAGS[@]}" --FunctionId "$FUNC_ID" --RevisionNumber 0 --MinInstance 0 --MaxInstance 10 --Description "GitHub Actions Auto-Release" >/dev/null
+  INNER_SOURCE_LOCATION="$(aidap_upload_api_zip "$ZIP_PATH" "${VE_FLAGS[@]}")"
+  UPDATE_BODY="$(python3 -c 'import json,sys; print(json.dumps({
+    "Id": sys.argv[1],
+    "Port": 8000,
+    "Command": "bash ./run.sh",
+    "SourceType": "tos",
+    "Source": sys.argv[2],
+    "Envs": json.loads(sys.argv[3]),
+  }))' "$FUNC_ID" "$INNER_SOURCE_LOCATION" "$ENV_JSON")"
+  ve vefaas UpdateFunction "${VE_FLAGS[@]}" --body "$UPDATE_BODY" >/dev/null
+  ve vefaas Release "${VE_FLAGS[@]}" \
+    --FunctionId "$FUNC_ID" \
+    --RevisionNumber 0 \
+    --MinInstance 0 \
+    --MaxInstance 10 \
+    --Description "GitHub Actions Auto-Release" >/dev/null
+  aidap_wait_api_release "$FUNC_ID" "${VE_FLAGS[@]}"
   echo "  Released veFaaS function: $FUNC_ID"
 
-  # Provision or reuse Serverless APIG Gateway if account balance permits
-  GW_ID="$(ve apig ListGateways "${VE_FLAGS[@]}" | python3 -c '
-import json, sys
-items = json.load(sys.stdin).get("Result", {}).get("Items", []) or []
-for gw in items:
-    if gw.get("Name") == "dresswell-gw" and gw.get("Status") == "Running":
-        print(gw.get("Id", "")); break
-' || true)"
-  if [[ -z "$GW_ID" && -n "$VPC_ID" && -n "$SUBNET_ID" ]]; then
-    ve apig CreateGateway "${VE_FLAGS[@]}" --body "{\"Name\":\"dresswell-gw\",\"Region\":\"$REGION\",\"Type\":\"serverless\",\"Comments\":\"DressWell Serverless API Gateway\",\"NetworkSpec\":{\"VpcId\":\"$VPC_ID\",\"SubnetIds\":[\"$SUBNET_ID\"]}}" >/dev/null 2>&1 || \
-      echo "  Note: Serverless APIG creation skipped (requires account balance >= 100 CNY); AIDAP Custom Route + Edge Gateway remains active."
+  if [[ -z "${UPSTREAM_API_BASE_URL:-}" ]]; then
+    if APIG_PUBLIC_URL="$(
+      aidap_ensure_apig_binding "$FUNC_ID" "dresswell-gw" "$REGION" "$VPC_ID" "$SUBNET_ID" "${VE_FLAGS[@]}"
+    )"; then
+      export UPSTREAM_API_BASE_URL="$APIG_PUBLIC_URL"
+      echo "  Bound Serverless APIG upstream: $UPSTREAM_API_BASE_URL"
+    else
+      rm -rf "$STAGE_DIR" "$ZIP_PATH"
+      echo "::error::veFaaS function $FUNC_ID was released, but no public UPSTREAM_API_BASE_URL is available. Top up Volcano Engine account 2131329250 (>= 100 CNY) so Serverless APIG 'dresswell-gw' can be provisioned automatically, or set GitHub Secret UPSTREAM_API_BASE_URL." >&2
+      exit 1
+    fi
   fi
+  aidap_validate_upstream "$SUPABASE_URL"
 
   rm -rf "$STAGE_DIR" "$ZIP_PATH"
 else

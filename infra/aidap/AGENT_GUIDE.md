@@ -49,10 +49,10 @@ Workflow file: `/.github/workflows/deploy-aidap.yml` (**Deploy to Volcano Engine
   2. Ensures public endpoint access and `300s` idle auto-sleep (`0.5–2 CU`).
   3. Runs `prisma migrate deploy` against AIDAP PostgreSQL + executes `supabase-storage-policies.sql` and `init-aidap-cloud.sql` (buckets + RLS).
   4. Ensures Supabase Auth (`external_anonymous_users_enabled=true`, `mailer_autoconfirm=true`) and AI Gateway daily quota (`5,000,000` tokens).
-  5. Bundles & releases `services/api-server` to Volcano Engine `veFaaS` (`dresswell-api`, scale-to-zero `CpuStrategy=request`) when built on Linux.
+  5. Bundles production runtime dependencies (`npm ci --omit=dev` + Linux Prisma query engine) & releases `services/api-server` to Volcano Engine `veFaaS` (`dresswell-api`, runtime `native-node24/v1`, scale-to-zero `CpuStrategy=request`, `MinInstance=0`) via `GenTempTosObjectUrl`, waits for `GetReleaseStatus=done`, and automatically provisions/binds Serverless APIG (`dresswell-gw` -> `GatewayService` -> `VeFaas Upstream` -> `/` `Route`) to populate `UPSTREAM_API_BASE_URL` when not explicitly supplied (Serverless APIG creation requires Volcano Engine account `2131329250` balance >= `100 CNY`).
   6. Syncs Edge Function secrets, deploys `aidap-health` and `api-proxy`, and upserts Custom Routes `/aidap-health` and `/api/v1`.
-  7. Uploads, binds (`pages bind`), syncs env vars (`pages sync`), and deploys `apps/judge-entry-web/dist` to AIDAP IGA Pages (`dresswell-web`).
-  8. Verifies both health endpoints, product totals by platform and maintenance-token checks.
+  7. Uploads, binds (`pages bind`), syncs env vars (`pages sync`), and deploys `client/dist` to AIDAP IGA Pages (`dresswell-web`).
+  8. Verifies both health endpoints, `/api/v1/public/examples` through the gateway, product totals by platform and maintenance-token checks.
 
 ---
 
