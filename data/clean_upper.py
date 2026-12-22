@@ -14,11 +14,14 @@ OUTER = re.compile(r"夹克|茄克|外套|风衣|大衣|羽绒服|羽绒衣|羽�
                    r"棉服|棉衣|棉袄|皮衣|西服上衣|西装上衣|西装外衣|开衫|棒球服|牛仔服|马甲")
 WEAK = re.compile(r"短袖|长袖|半袖|吊带|POLO|西服|西装(?!裤)|打底衣|工作服", re.I)
 OTHER = re.compile(r"裤|裙|连体衣|连体服|连体式|连身衣|连身服")
-BUNDLE = re.compile(r"套装|上下装|[23二两三]件[套装]|[+/＋]裤|上衣[+和配]下装|"
+# Require garment names around "+" so UPF50+ and fabric blends stay single items.
+GARMENT = f"(?:{TOP.pattern}|{OUTER.pattern}|{OTHER.pattern}|长袖|短袖|半袖)"
+GARMENT_PAIR = re.compile(rf"{GARMENT}\s*[+＋]\s*[^+＋【】,，]{{0,8}}{GARMENT}", re.I)
+BUNDLE = re.compile(r"套装|上下装|(?:[2-9]|[1-9]\d+|[二两三四五六七八九十]+)\s*件[套装]|[+/＋]裤|上衣[+和配]下装|"
                     r"(?:/|\s)\s*(?:1|一)?套(?:\s|$)|保暖衣.{0,5}套(?!头)")
 NOISE = re.compile(r"专业鉴定|鉴定需要|玩家鉴定|真假鉴别|代购服务|洗衣液|洗涤剂|干洗服务|衣架|防尘罩|防尘袋|"
                    r"去球器|毛衣链|羽绒服补丁|修补贴|纽扣配件|手机壳|抱枕|背心袋")
-SPECIAL = re.compile(r"(?:反光|安全|防护|工作)(?:背心|马甲)|救生|防弹|防刺|文胸|内衣|雨衣|"
+SPECIAL = re.compile(r"(?:反光|安全|防护服?\s*|工作)(?:背心|马甲)|救生|防弹|防刺|文胸|内衣|雨衣|"
                      r"收纳袋|宠物|狗衣|犬用|袖套(?!头)")
 SIZE = re.compile(r"(?<![a-z0-9])(?:X{0,3}[SL]|M|[2-9]XL)(?![a-z0-9])|均码|"
                   r"(?<!\d)1[2-9]\d/[6-9]\d[ABYC]?(?!\d)|"
@@ -40,11 +43,11 @@ def classify(title, raw):
     top, outer, weak = (rule.findall(title) for rule in (TOP, OUTER, WEAK))
     if not (top or outer or weak):
         return None
-    if NOISE.search(title) and not re.search(r"附送|赠送|随赠|赠衣架|送衣架", title):
-        return "exclude", "service_or_accessory"
-    if re.search(r"赠衣架|送衣架|赠防尘袋|送防尘袋", title):
+    if re.search(r"(?:赠|送)\s*(?:衣架|防尘袋)", title):
         return "review", "bundle"
-    if BUNDLE.search(title):
+    if NOISE.search(title) and not re.search(r"附送|赠送|随赠", title):
+        return "exclude", "service_or_accessory"
+    if BUNDLE.search(title) or GARMENT_PAIR.search(title):
         return "review", "bundle"
     if SPECIAL.search(title):
         return "review", "special_use"

@@ -24,6 +24,27 @@ class UpperTest(unittest.TestCase):
         self.assertEqual(result[99]["reason"], "source_conflict")
         self.assertIsNone(result[99]["category"])
 
+    def test_protective_vests(self):
+        rows = json.loads(SAMPLE.read_bytes())["items"]
+        items = {i["index"]: i for i in screen(rows)}
+        for index in (46, 56):
+            item = items[index]
+            self.assertEqual((item["decision"], item["reason"], item["category"]),
+                             ("review", "special_use", None))
+        self.assertEqual(classify("休闲马甲", "general")[0], "outerwear")
+
+    def test_combined_products(self):
+        for title in ("T恤+背心", "上衣 ＋ 外套", "长袖T恤 四件装", "衬衫 10件套",
+                      "夹克+牛仔裤", "大衣 赠防尘袋", "大衣送衣架"):
+            with self.subTest(title=title):
+                item = next(screen([row(title)]))
+                self.assertEqual((item["decision"], item["reason"], item["category"]),
+                                 ("review", "bundle", None))
+        self.assertEqual(classify("大衣防尘袋", "general"), ("exclude", "service_or_accessory"))
+        self.assertEqual(classify("毛衣【可机洗+扬子纱】针织毛衣", "general")[0], "top")
+        for title in ("防晒服UPF50+轻薄透夹克外套", "休闲夹克上衣", "夹克 1件装", "夹克+加绒", "夹克 UPF50+ 防晒"):
+            self.assertEqual(classify(title, "general")[0], "outerwear")
+
     def test_garments(self):
         for name, expected in [("休闲夹克上衣", "outerwear"), ("纯棉t恤 支持鉴定", "top"),
                                ("西装上衣", "outerwear"), ("半拉链套头卫衣", "top"),
