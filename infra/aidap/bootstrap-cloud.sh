@@ -481,17 +481,34 @@ if [[ ! -d "$WEB_DIST" && -d "$ROOT_DIR/apps/judge-entry-web/dist" ]]; then
   WEB_DIST="$ROOT_DIR/apps/judge-entry-web/dist"
 fi
 if [[ -d "$WEB_DIST" ]]; then
-  WEB_ZIP="$(mktemp -u "${TMPDIR:-/tmp}/dresswell-web-XXXXXX").zip"
-  trap 'rm -f "$WEB_ZIP"' EXIT
-  (cd "$WEB_DIST" && zip -qr "$WEB_ZIP" .)
+  WEB_ZIP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dresswell-web-XXXXXX")"
+  WEB_ZIP="$WEB_ZIP_DIR/dresswell-web.zip"
+  trap 'rm -rf "$WEB_ZIP_DIR"' EXIT
+  python3 - "$WEB_DIST" "$WEB_ZIP" <<'PY'
+import os, sys, zipfile
+
+src_dir, out_zip = sys.argv[1], sys.argv[2]
+file_count = 0
+with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    for root, dirs, files in os.walk(src_dir):
+        dirs.sort()
+        for name in sorted(files):
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, src_dir)
+            zf.write(full, arcname=rel)
+            file_count += 1
+if file_count == 0:
+    raise SystemExit(f"::error::Web build directory '{src_dir}' contains no files to archive.")
+PY
+
   UPLOAD_JSON="$(aidap_cli pages upload "$WEB_ZIP" "${SUPA_FLAGS[@]}" -o json)"
-  rm -f "$WEB_ZIP"
+  rm -rf "$WEB_ZIP_DIR"
   trap - EXIT
   RESOURCE_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
 for k in ("ProjectDeployResourceID", "resource_id", "ResourceId", "id"):
-    if d.get(k):
+    if isinstance(d, dict) and d.get(k):
         print(d[k]); break
 ' <<<"$UPLOAD_JSON")"
 
@@ -500,29 +517,60 @@ for k in ("ProjectDeployResourceID", "resource_id", "ResourceId", "id"):
     exit 1
   fi
 
-  BINDING_JSON="$(aidap_cli pages binding --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
+  # Distinguish "no binding / no project" from query failures; never mask CLI errors as empty JSON.
+  if ! BINDING_JSON="$(aidap_cli pages binding --workspace-id "$WORKSPACE_ID" --branch-id "$BRANCH_ID" "${SUPA_FLAGS[@]}" -o json)"; then
+    echo "::error::Failed to query IGA Pages binding for workspace '$WORKSPACE_ID' branch '$BRANCH_ID'; aborting to avoid duplicate project creation." >&2
+    exit 1
+  fi
   PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
-d = json.loads(sys.stdin.read() or "{}")
+raw = sys.stdin.read().strip()
+if not raw:
+    sys.exit(0)
+d = json.loads(raw)
+if not isinstance(d, dict):
+    raise SystemExit("::error::Unexpected non-object JSON returned by pages binding.")
 p = d.get("PagesProject") or d.get("project") or d
+if not isinstance(p, dict):
+    raise SystemExit("::error::Unexpected PagesProject payload returned by pages binding.")
 for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
-    if isinstance(p, dict) and p.get(k):
+    if p.get(k):
         print(p[k]); break
 ' <<<"$BINDING_JSON")"
 
   if [[ -z "$PAGES_PROJECT_ID" ]]; then
-    LIST_JSON="$(aidap_cli pages list "${SUPA_FLAGS[@]}" -o json 2>/dev/null || echo '{}')"
+    if ! LIST_JSON="$(aidap_cli pages list "${SUPA_FLAGS[@]}" -o json)"; then
+      echo "::error::Failed to list existing IGA Pages projects; aborting to avoid duplicate project creation." >&2
+      exit 1
+    fi
     PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
-d = json.loads(sys.stdin.read() or "{}")
-items = d if isinstance(d, list) else (d.get("Projects") or d.get("projects") or d.get("Items") or [])
+raw = sys.stdin.read().strip()
+if not raw:
+    sys.exit(0)
+d = json.loads(raw)
+if isinstance(d, list):
+    items = d
+elif isinstance(d, dict):
+    items = d.get("Projects")
+    if items is None:
+        items = d.get("projects")
+    if items is None:
+        items = d.get("Items")
+    if items is None:
+        items = []
+else:
+    raise SystemExit("::error::Unexpected JSON returned by pages list.")
+if not isinstance(items, list):
+    raise SystemExit("::error::Unexpected Projects list payload returned by pages list.")
 for p in items:
-    if isinstance(p, dict) and (p.get("Name") == "dresswell-web" or p.get("ProjectName") == "dresswell-web" or p.get("PagesProjectName") == "dresswell-web"):
+    if isinstance(p, dict) and (p.get("Name") == "dresswell-web" or p.get("ProjectName") == "dresswell-web" or p.get("PagesProjectName") == "dresswell-web" or p.get("name") == "dresswell-web"):
         for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
             if p.get(k):
                 print(p[k]); break
         break
 ' <<<"$LIST_JSON")"
+
     if [[ -z "$PAGES_PROJECT_ID" ]]; then
       CREATE_JSON="$(aidap_cli pages create dresswell-web --resource-id "$RESOURCE_ID" --no-deploy "${SUPA_FLAGS[@]}" -o json)"
       PAGES_PROJECT_ID="$(python3 -c '
@@ -534,24 +582,24 @@ for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project
         print(p[k]); break
 ' <<<"$CREATE_JSON")"
     fi
-    if [[ -n "$PAGES_PROJECT_ID" ]]; then
-      aidap_cli pages bind "$PAGES_PROJECT_ID" \
-        --workspace-id "$WORKSPACE_ID" \
-        --branch-id "$BRANCH_ID" \
-        --framework-prefix VITE_ \
-        "${SUPA_FLAGS[@]}"
+    if [[ -z "$PAGES_PROJECT_ID" ]]; then
+      echo "::error::Failed to resolve or create IGA Pages project 'dresswell-web'." >&2
+      exit 1
     fi
+    aidap_cli pages bind "$PAGES_PROJECT_ID" \
+      --workspace-id "$WORKSPACE_ID" \
+      --branch-id "$BRANCH_ID" \
+      --framework-prefix VITE_ \
+      "${SUPA_FLAGS[@]}"
   fi
 
-  if [[ -z "$PAGES_PROJECT_ID" ]]; then
-    echo "::error::Failed to resolve or create IGA Pages project 'dresswell-web'." >&2
-    exit 1
-  fi
-
-  aidap_cli pages sync \
+  if ! aidap_cli pages sync \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
-    "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
+    "${SUPA_FLAGS[@]}"; then
+    echo "::error::Failed to sync Supabase environment variables to IGA Pages project '$PAGES_PROJECT_ID'." >&2
+    exit 1
+  fi
   aidap_cli pages deploy "$PAGES_PROJECT_ID" \
     --resource-id "$RESOURCE_ID" \
     "${SUPA_FLAGS[@]}"
