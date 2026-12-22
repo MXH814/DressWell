@@ -319,6 +319,13 @@ esac
 EOF
                         cat >"$work/bin/byted-supabase-cli" <<EOF
 #!/usr/bin/env bash
+require_yes() {
+  for arg in "\$@"; do
+    [[ "\$arg" == "--yes" ]] && return 0
+  done
+  echo "confirmation required in non-interactive or agent mode; re-run with --yes to confirm." >&2
+  exit 1
+}
 case "\$1:\$2" in
   branches:list) echo '{"branches":[{"BranchId":"br-zappy-cow-0c18ba64","BranchStatus":"Running"}]}' ;;
   db:query) echo '{"rows":[{"cnt":1}]}' ;;
@@ -342,18 +349,22 @@ case "\$1:\$2" in
     printf '%s\n' '$4'
     ;;
   pages:create)
+    require_yes "\$@"
     echo "create:\$3:\$*" >>"$pages_log"
     echo '{"ProjectID":"pg_created"}'
     ;;
   pages:bind)
+    require_yes "\$@"
     echo "bind:\$3" >>"$pages_log"
     echo '{}'
     ;;
   pages:sync)
+    require_yes "\$@"
     echo "sync" >>"$pages_log"
     echo '{}'
     ;;
   pages:deploy)
+    require_yes "\$@"
     echo "deploy:\$3:\$*" >>"$pages_log"
     echo '{}'
     ;;
