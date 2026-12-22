@@ -394,10 +394,16 @@ EOF
     def test_bootstrap_pages_aborts_on_query_sync_upload_or_empty_dist_errors(self):
         bootstrap = READINESS.with_name("bootstrap-cloud.sh")
         cases = (
-            ("empty_client_dist", "empty", "contains no files to archive", ("upload:", "create:", "bind:", "deploy:")),
-            ("pages_upload_failure_cleans_zip", "upload_fail", "upload boom", ("create:", "bind:", "deploy:")),
+            ("empty_client_dist", "empty", "contains no files to archive", ("upload:", "create:", "bind:", "sync", "deploy:")),
+            ("pages_upload_failure_cleans_zip", "upload_fail", "upload boom", ("create:", "bind:", "sync", "deploy:")),
             ("pages_binding_query_failure", "binding_fail", "Failed to query IGA Pages binding", ("list", "create:", "bind:", "sync", "deploy:")),
+            ("pages_binding_empty_stdout", "binding_empty", "Empty output returned by pages binding", ("list", "create:", "bind:", "sync", "deploy:")),
+            ("pages_binding_error_payload", "binding_error_obj", "Error payload returned by pages binding", ("list", "create:", "bind:", "sync", "deploy:")),
             ("pages_list_query_failure", "list_fail", "Failed to list existing IGA Pages projects", ("create:", "bind:", "sync", "deploy:")),
+            ("pages_list_matching_name_missing_id", "list_missing_id", "without a valid project ID", ("create:", "bind:", "sync", "deploy:")),
+            ("pages_list_empty_stdout", "list_empty", "Empty output returned by pages list", ("create:", "bind:", "sync", "deploy:")),
+            ("pages_list_error_payload", "list_error_obj", "Error payload returned by pages list", ("create:", "bind:", "sync", "deploy:")),
+            ("pages_list_unrecognized_object", "list_unknown_obj", "Unrecognized JSON structure returned by pages list", ("create:", "bind:", "sync", "deploy:")),
             ("pages_sync_failure_blocks_deploy", "sync_fail", "Failed to sync Supabase environment variables", ("deploy:",)),
         )
         for scenario, fault, expected_err, forbidden_calls in cases:
@@ -469,23 +475,48 @@ case "\$1:\$2" in
     ;;
   pages:binding)
     echo "binding" >>"$pages_log"
-    if [[ "$3" == "binding_fail" ]]; then
-      echo "binding rpc timeout" >&2
-      exit 1
-    fi
-    if [[ "$3" == "sync_fail" ]]; then
-      echo '{"PagesProject":{"PagesProjectId":"existing"}}'
-    else
-      echo '{}'
-    fi
+    case "$3" in
+      binding_fail)
+        echo "binding rpc timeout" >&2
+        exit 1
+        ;;
+      binding_empty)
+        printf '   \n'
+        ;;
+      binding_error_obj)
+        echo '{"error":"unavailable"}'
+        ;;
+      sync_fail)
+        echo '{"PagesProject":{"PagesProjectId":"existing"}}'
+        ;;
+      *)
+        echo '{}'
+        ;;
+    esac
     ;;
   pages:list)
     echo "list" >>"$pages_log"
-    if [[ "$3" == "list_fail" ]]; then
-      echo "list api 500" >&2
-      exit 1
-    fi
-    echo '{"Projects":[]}'
+    case "$3" in
+      list_fail)
+        echo "list api 500" >&2
+        exit 1
+        ;;
+      list_missing_id)
+        echo '{"Projects":[{"ProjectName":"dresswell-web"}]}'
+        ;;
+      list_empty)
+        printf '   \n'
+        ;;
+      list_error_obj)
+        echo '{"error":"unavailable"}'
+        ;;
+      list_unknown_obj)
+        echo '{"Status":"ok"}'
+        ;;
+      *)
+        echo '{"Projects":[]}'
+        ;;
+    esac
     ;;
   pages:create)
     echo "create:\$3" >>"$pages_log"

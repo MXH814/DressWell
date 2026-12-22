@@ -526,16 +526,31 @@ for k in ("ProjectDeployResourceID", "resource_id", "ResourceId", "id"):
 import json, sys
 raw = sys.stdin.read().strip()
 if not raw:
-    sys.exit(0)
-d = json.loads(raw)
+    raise SystemExit("::error::Empty output returned by pages binding.")
+try:
+    d = json.loads(raw)
+except json.JSONDecodeError as exc:
+    raise SystemExit(f"::error::Invalid JSON returned by pages binding: {exc}")
 if not isinstance(d, dict):
     raise SystemExit("::error::Unexpected non-object JSON returned by pages binding.")
-p = d.get("PagesProject") or d.get("project") or d
+if d.get("error") or d.get("Error") or (isinstance(d.get("ResponseMetadata"), dict) and d["ResponseMetadata"].get("Error")):
+    raise SystemExit("::error::Error payload returned by pages binding.")
+if isinstance(d.get("Result"), dict):
+    d = d["Result"]
+elif isinstance(d.get("result"), dict):
+    d = d["result"]
+nested_present = "PagesProject" in d or "project" in d
+p = d.get("PagesProject") if "PagesProject" in d else d.get("project") if "project" in d else d
+if p is None:
+    sys.exit(0)
 if not isinstance(p, dict):
     raise SystemExit("::error::Unexpected PagesProject payload returned by pages binding.")
 for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
-    if p.get(k):
-        print(p[k]); break
+    v = p.get(k)
+    if isinstance(v, str) and v.strip():
+        print(v.strip()); sys.exit(0)
+if nested_present and len(p) > 0:
+    raise SystemExit("::error::pages binding returned a PagesProject object without a valid project ID.")
 ' <<<"$BINDING_JSON")"
 
   if [[ -z "$PAGES_PROJECT_ID" ]]; then
@@ -547,28 +562,39 @@ for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project
 import json, sys
 raw = sys.stdin.read().strip()
 if not raw:
-    sys.exit(0)
-d = json.loads(raw)
+    raise SystemExit("::error::Empty output returned by pages list.")
+try:
+    d = json.loads(raw)
+except json.JSONDecodeError as exc:
+    raise SystemExit(f"::error::Invalid JSON returned by pages list: {exc}")
 if isinstance(d, list):
     items = d
 elif isinstance(d, dict):
-    items = d.get("Projects")
+    if d.get("error") or d.get("Error") or (isinstance(d.get("ResponseMetadata"), dict) and d["ResponseMetadata"].get("Error")):
+        raise SystemExit("::error::Error payload returned by pages list.")
+    container = d.get("Result") if isinstance(d.get("Result"), dict) else d.get("result") if isinstance(d.get("result"), dict) else d
+    items = None
+    for list_key in ("Projects", "projects", "Items", "items"):
+        if list_key in container:
+            items = container[list_key]
+            break
     if items is None:
-        items = d.get("projects")
-    if items is None:
-        items = d.get("Items")
-    if items is None:
-        items = []
+        raise SystemExit("::error::Unrecognized JSON structure returned by pages list (missing Projects/projects/Items/items list).")
 else:
     raise SystemExit("::error::Unexpected JSON returned by pages list.")
 if not isinstance(items, list):
     raise SystemExit("::error::Unexpected Projects list payload returned by pages list.")
+name_keys = ("Name", "ProjectName", "PagesProjectName", "name")
+id_keys = ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id")
 for p in items:
-    if isinstance(p, dict) and (p.get("Name") == "dresswell-web" or p.get("ProjectName") == "dresswell-web" or p.get("PagesProjectName") == "dresswell-web" or p.get("name") == "dresswell-web"):
-        for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
-            if p.get(k):
-                print(p[k]); break
-        break
+    if not isinstance(p, dict):
+        raise SystemExit("::error::Unexpected non-object project entry returned by pages list.")
+    if any(p.get(nk) == "dresswell-web" for nk in name_keys):
+        for ik in id_keys:
+            v = p.get(ik)
+            if isinstance(v, str) and v.strip():
+                print(v.strip()); sys.exit(0)
+        raise SystemExit("::error::Existing IGA Pages project '\''dresswell-web'\'' found in pages list without a valid project ID.")
 ' <<<"$LIST_JSON")"
 
     if [[ -z "$PAGES_PROJECT_ID" ]]; then
@@ -578,8 +604,9 @@ import json, sys
 d = json.loads(sys.stdin.read() or "{}")
 p = d.get("PagesProject") or d.get("project") or d
 for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project_id", "id"):
-    if isinstance(p, dict) and p.get(k):
-        print(p[k]); break
+    v = p.get(k) if isinstance(p, dict) else None
+    if isinstance(v, str) and v.strip():
+        print(v.strip()); break
 ' <<<"$CREATE_JSON")"
     fi
     if [[ -z "$PAGES_PROJECT_ID" ]]; then
