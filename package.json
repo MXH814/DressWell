@@ -5,6 +5,7 @@
   "scripts": {
     "api:build": "npm --workspace services/api-server run build",
     "api:start": "npm --workspace services/api-server start",
+    "api:catalog-sync": "npm --workspace services/api-server run catalog:sync",
     "api:test": "npm --workspace services/api-server run test:api",
     "api:selftest": "bash services/api-server/test/run-local.sh"
   }

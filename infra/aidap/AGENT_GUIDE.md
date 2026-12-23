@@ -47,12 +47,12 @@ Workflow file: `/.github/workflows/deploy-aidap.yml` (**Deploy to Volcano Engine
 - **Execution Pipeline (`infra/aidap/bootstrap-cloud.sh`)**:
   1. Checks `WorkspaceStatus`; automatically wakes `dandy-ivy-2dcdf546` if `Suspended` and waits until `Workspace=Running` & `Branch=Ready`.
   2. Ensures public endpoint access and `300s` idle auto-sleep (`0.5–2 CU`).
-  3. Runs `prisma migrate deploy` against AIDAP PostgreSQL + executes `supabase-storage-policies.sql` and `init-aidap-cloud.sql` (buckets + RLS).
+  3. Runs `prisma migrate deploy` against AIDAP PostgreSQL + executes `product-pool.sql`, `client-api.sql` (service-only transactional RPCs for the 35 OpenAPI endpoints), `supabase-storage-policies.sql`, and `init-aidap-cloud.sql` (buckets + RLS).
   4. Ensures Supabase Auth (`external_anonymous_users_enabled=true`, `mailer_autoconfirm=true`) and AI Gateway daily quota (`5,000,000` tokens).
-  5. Bundles & releases `services/api-server` to Volcano Engine `veFaaS` (`dresswell-api`, scale-to-zero `CpuStrategy=request`) when built on Linux.
+  5. Runs in **Pure AIDAP Edge mode** by default (no `veFaaS` or `Serverless APIG` needed; `api-proxy` natively serves all 35 OpenAPI endpoints + `/api/v1/product-pool/*` under the unified AIDAP gateway with 5-minute idle auto-sleep). Setting `UPSTREAM_API_BASE_URL` switches `api-proxy` to forward client requests to an existing external upstream without touching `veFaaS`; managed `veFaaS` deployment runs only when `DEPLOY_VEFAAS_API=true` is explicitly enabled.
   6. Syncs Edge Function secrets, deploys `aidap-health` and `api-proxy`, and upserts Custom Routes `/aidap-health` and `/api/v1`.
-  7. Uploads, binds (`pages bind`), syncs env vars (`pages sync`), and deploys `apps/judge-entry-web/dist` to AIDAP IGA Pages (`dresswell-web`).
-  8. Verifies both health endpoints, product totals by platform and maintenance-token checks.
+  7. Uploads, binds (`pages bind`), syncs env vars (`pages sync`), and deploys `client/dist` to AIDAP IGA Pages (`dresswell-web`).
+  8. Verifies both health endpoints, `/api/v1/public/examples` (`everyday-denim`), product totals by platform, and maintenance-token checks.
 
 ---
 

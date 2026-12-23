@@ -6,15 +6,24 @@ import { checkCatalog, checkPrices, insertProduct } from './pricing.mjs';
 
 requireLocalStack();
 process.env.PRICE_EVIDENCE_MODE = 'acceptance_fixture';
-const { createApp } = await import('../dist/src/app.js');
+const externalBase = process.env.DRESSWELL_TEST_API_BASE_URL?.replace(/\/+$/, '');
 const { Db } = await import('../dist/src/db.js');
 
 test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', async t => {
-  const app = await createApp();
-  t.after(() => app.close());
-  await app.listen(0, '127.0.0.1');
-  const db = app.get(Db);
-  const base = await app.getUrl() + '/api/v1';
+  let db;
+  let base;
+  if (externalBase) {
+    db = new Db();
+    t.after(() => db.$disconnect());
+    base = externalBase;
+  } else {
+    const { createApp } = await import('../dist/src/app.js');
+    const app = await createApp();
+    t.after(() => app.close());
+    await app.listen(0, '127.0.0.1');
+    db = app.get(Db);
+    base = await app.getUrl() + '/api/v1';
+  }
   const { api, member, report } = testClient(base);
   const ready = await fetch(base + '/health/ready');
   assert.equal(ready.status, 200);

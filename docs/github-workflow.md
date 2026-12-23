@@ -29,6 +29,14 @@
 - 每周日北京时间 20:17 计划生成进度报告，关闭里程碑或手动运行也可生成。在 Actions 的 Summary 看进度，从 `dresswell-progress` 下载统计和版本说明草稿。验收后再由负责人发布版本。
 - 个人 Projects 看板由有项目权限的维护者同步。在可信工作区用已授权的 GitHub CLI 运行 `python .github/scripts/sync_board.py` 预览，追加 `--apply` 写入。草稿对应 In Progress，待审或已批准待合并对应 In Review，退修对应 Changes Requested。Done 包含已关闭的条目，实际合入数以报告为准。不要把个人令牌放进仓库。
 
+## PR 元数据检查无法启动时
+
+如果 [Issue and PR metadata](https://github.com/MXH814/DressWell/actions/workflows/metadata.yml) 显示 `Startup failure`，先看运行页面的 **Annotations**。当提示公开仓库限制 `pull_request_target` 时，即使 `repository-checks` 已通过，PR 也可能没有自动继承里程碑。
+
+1. 仓库所有者在 **Settings → Actions → Policies** 核对[元数据工作流策略](https://github.com/MXH814/DressWell/settings/actions/rules/31766)。路径仅匹配 `.github/workflows/metadata.yml`，启用的事件仅为 `issues` 和 `pull_request_target`。策略保存在仓库设置中，迁移仓库或改名时要重新核对路径。
+2. 放行前核对[工作流](../.github/workflows/metadata.yml)只从受保护的默认分支加载脚本。保留 PR 代码的独立只读检查，勿在有写权限的任务中执行 PR 分支代码。详见 [GitHub 安全说明](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)。
+3. 验收时，选择已有负责人、类型标签和里程碑的真实任务。开一个指向 main 的关联 PR，暂不手填里程碑，确认新运行成功且 PR 继承了任务里程碑。再核对一次正常的 Issue 更新也成功。历史启动失败记录会保留，逐一核对受影响的在途 PR 是否缺少里程碑。
+
 ## 过渡记录
 
 启用时在途的 PR #69、#71、#78、#91、#95、#96、#97 保留原分支和原说明，仍须核对原任务、负责人、类型和里程碑。新 PR 使用上面的完整规则。
