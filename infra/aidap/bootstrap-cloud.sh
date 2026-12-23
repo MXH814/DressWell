@@ -598,7 +598,7 @@ for p in items:
 ' <<<"$LIST_JSON")"
 
     if [[ -z "$PAGES_PROJECT_ID" ]]; then
-      CREATE_JSON="$(aidap_cli pages create dresswell-web --resource-id "$RESOURCE_ID" --no-deploy "${SUPA_FLAGS[@]}" -o json)"
+      CREATE_JSON="$(aidap_cli pages create dresswell-web --resource-id "$RESOURCE_ID" --no-deploy "${SUPA_FLAGS[@]}" --yes -o json)"
       PAGES_PROJECT_ID="$(python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read() or "{}")
@@ -617,19 +617,19 @@ for k in ("PagesProjectID", "PagesProjectId", "ProjectID", "ProjectId", "project
       --workspace-id "$WORKSPACE_ID" \
       --branch-id "$BRANCH_ID" \
       --framework-prefix VITE_ \
-      "${SUPA_FLAGS[@]}"
+      "${SUPA_FLAGS[@]}" --yes
   fi
 
   if ! aidap_cli pages sync \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \
-    "${SUPA_FLAGS[@]}"; then
+    "${SUPA_FLAGS[@]}" --yes; then
     echo "::error::Failed to sync Supabase environment variables to IGA Pages project '$PAGES_PROJECT_ID'." >&2
     exit 1
   fi
   aidap_cli pages deploy "$PAGES_PROJECT_ID" \
     --resource-id "$RESOURCE_ID" \
-    "${SUPA_FLAGS[@]}"
+    "${SUPA_FLAGS[@]}" --yes
   echo "  Deployed IGA Pages project: $PAGES_PROJECT_ID"
 else
   echo "  client/dist not present; skipping IGA Pages upload."
