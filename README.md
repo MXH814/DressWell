@@ -8,7 +8,7 @@
 
 [服务端自测与手机端联调](docs/api/local-integration.md) · 运行 `npm run api:selftest` 可在临时目录启动 PostgreSQL、认证和私有存储，按契约测试全部接口。
 
-**[第五课课堂汇报](docs/lesson-5-analysis-brief.md)** · [第四课课堂汇报](docs/lesson-4-modeling-brief.md)
+**[第六课课堂汇报](docs/lesson-6-design-brief.md)** · **[第五课课堂汇报](docs/lesson-5-analysis-brief.md)** · [第四课课堂汇报](docs/lesson-4-modeling-brief.md)
 
 “穿好”是一款为日常买衣、搭衣的人设计的手机 App。买前，用合身旧衣对照尺码，把看中的款式和自己的衣服试搭，再比较同款、同色、同码的到手价。收货后，留下的衣物进入衣橱，买前存好的那套搭配也能接着用。
 
@@ -138,4 +138,4 @@ flowchart TD
 - **第二课调研**：[八分钟调研讲解提纲](docs/lesson-2-research-brief.md)。按 3 分钟讲干系人与业务目标、3 分钟讲痛点证据、2 分钟讲典型故事的顺序。
 - **第三课需求**：[SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)和[需求追溯矩阵](docs/requirements-traceability.md)。讲用例图、核心场景和非功能需求。
 - **第五课需求分析**　[需求分析规约](docs/requirements-analysis.md) · [追溯矩阵 v1](docs/requirements-traceability.md) · [设计与接口追溯](docs/design-traceability.md)
-- **第六课概要设计**　[服务端架构](docs/server-architecture.md) · [数据库 ER 图与第三范式](docs/design/database-design.md) · [内部接口与异常复核](docs/design/internal-interfaces.md) · [客户端设计](docs/client-design.md) · [对外契约](docs/api/openapi.yaml)
+- **第六课概要设计**　[单页汇报](docs/lesson-6-design-brief.md) · [课前检查](docs/lesson-6-design-brief.md#课前检查) · [服务端架构](docs/server-architecture.md) · [数据库 ER 图与第三范式](docs/design/database-design.md) · [内部接口与异常复核](docs/design/internal-interfaces.md) · [客户端设计](docs/client-design.md) · [对外契约](docs/api/openapi.yaml)
