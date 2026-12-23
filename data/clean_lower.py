@@ -14,6 +14,9 @@ SPECIAL = re.compile(r"防护服|防护裤|警示|反光作业|雨裤|内裤|(?<
                      r"宠物|狗狗|连体裤|背带裤|裤袜|安全裤|生理裤|四角裤|平角裤|三角裤")
 BUNDLE = re.compile(r"套装|套裙|上下装|(?<!假)(?:[二两三四五六七八九十2-9]|[1-9]\d+)\s*[件条][套装式]|"
                     r"赠送|附送|随赠|[赠送](?:腰带|包包|防尘袋|衣架)")
+MULTIPLE = re.compile(r"(?<![假a-zA-Z0-9./~-])(?:[二两三四五六七八九十2-9]|[1-9]\d)\s*[件条](?=$|[\s,，、/。])|"
+                      r"(?:各|每款|每件|每条)\s*[￥¥]?\s*\d+(?:\.\d+)?\s*[元块]")
+ACCESSORY = re.compile(r"[裤裙]\s*(?:(?:专用|替换|适用)\s*纽扣|(?:专用|适用)?\s*(?:防尘罩|防尘袋))\s*$")
 DRESS = re.compile(r"连衣裙|连身裙|连体裙|连衣长裙|连衣短裙")
 SKIRT = re.compile(r"半身裙|半截裙|半裙|半身[长短]裙|包臀半身裙")
 PANTS = re.compile(r"裤子|长裤|短裤|[三四五六七八九十3-9]分裤|牛仔裤|西装裤|西裤|运动裤|健身裤|休闲裤|"
@@ -39,8 +42,12 @@ def classify(title, raw):
     title = title[:100]
     if "裙" not in title and "裤" not in title:
         return None
-    if BUNDLE.search(title):
+    if BUNDLE.search(title) or MULTIPLE.search(title):
         return "review", "bundle"
+    if ACCESSORY.search(title) and not re.search(r"附|赠|送|搭配|[+＋]", title):
+        return "exclude", "non_target"
+    if re.search(r"防尘罩|[配送赠附用裤裙]纽扣(?!设计|装饰|款)", title):
+        return "review", "mixed_items"
     if EXCLUDE.search(title):
         remaining = EXCLUDE.sub(" ", title)
         if any(rule.search(remaining) for rule in (DRESS, SKIRT, PANTS)):

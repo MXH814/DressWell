@@ -44,6 +44,21 @@ class LowerTest(unittest.TestCase):
             self.assertEqual(classify(title, "general")[0], "exclude")
         self.assertEqual(classify("牛仔裤", "shoe"), ("review", "source_conflict"))
 
+    def test_accessories_and_multipacks(self):
+        for title, expected in [
+            ("牛仔裤专用纽扣", "exclude"), ("连衣裙防尘罩", "exclude"),
+            ("牛仔裤 运动裤 各50元", "review"), ("牛仔裤 两条", "review"),
+            ("连衣裙 2件", "review"), ("牛仔裤 赠纽扣", "review"),
+            ("牛仔裤配纽扣", "review"), ("直筒牛仔裤", "bottom"),
+            ("纽扣设计连衣裙", "dress"), ("假两件式连衣裙", "dress"),
+            ("牛仔裤 12条装", "review"), ("牛仔裤 1条", "bottom"),
+            ("运动裤 HY34 件", "bottom"), ("牛仔裤 160-190 条", "bottom")
+        ]:
+            with self.subTest(title=title):
+                item = next(screen([row(title, platform="xianyu")]))
+                self.assertEqual(item["decision"], expected)
+                self.assertEqual(item["category"], expected if expected in ("bottom", "dress") else None)
+
     def test_sources(self):
         rows = [row("半身裙"), row("上衣"), row("短裤", platform="taobao"), row("短裤", " ")]
         first, other, invalid = screen(rows)
