@@ -27,8 +27,8 @@
 
 | 字段 | 类型与约束 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `occasion` | `string`（1–40 Unicode 码点） | 是 | 用户手填场合（如 `通勤`、`日常`、`面试`），与衣物 `sceneTags` 精确匹配 |
-| `manualConditions` | `string[]`（0–10 项，每项 1–40 码点） | 是 | 手填附加条件（如 `["下雨", "需要步行"]`），进入评分前自动去重 |
+| `occasion` | `string`（1–60 Unicode 码点，`Occasion`） | 是 | 用户手填场合（如 `通勤`、`日常`、`面试`），与衣物 `sceneTags` 精确匹配 |
+| `manualConditions` | `string[]`（0–8 项，每项 1–60 Unicode 码点，`ManualConditions`） | 是 | 手填附加条件（如 `["下雨", "需要步行"]`），进入评分前自动去重 |
 | `slots` | `OutfitSlotInput[]`（0–6 项） | 否（整套推荐可省略；局部替换必填） | 当前草稿中的已知位置：`{ position, source: {type:'wardrobe',itemId} \| {type:'candidate',candidateId}, locked: boolean }` |
 | `replacePosition` | `SlotPosition`（`top \| bottom \| dress \| shoes \| outerwear \| accessory`） | 否 | 指定只替换的单个位置（如 `shoes`）；提交时该位置必须在 `slots` 中存在且 `locked === false` |
 

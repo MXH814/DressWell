@@ -27,7 +27,7 @@
 
 | 字段 | 类型与约束 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
-| `variantId` | `string`（`Id`，1–64 字符） | 是 | — | 已通过 `getProduct` 选定的具体色码规格 ID |
+| `variantId` | `string`（`Id`，1–128 字符） | 是 | — | 已通过 `getProduct` 选定的具体色码规格 ID |
 | `couponMode` | `"eligible_only" \| "exclude_coupons"` | 否 | `"eligible_only"` | 优惠核算模式：`eligible_only` 仅扣本人经核实可用的券；`exclude_coupons` 按无券口径对比 |
 
 ### 2.2 `comparePrices` 输出结构（HTTP 200）
