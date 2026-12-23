@@ -1,8 +1,8 @@
 # 服务端内部接口与异常处理
 
-[概要设计](../server-architecture.md) · [数据库 ER 图与约束](database-design.md) · [客户端 OpenAPI](../api/openapi.yaml) · [复核用例](#review)
+[概要设计](../server-architecture.md) · [穿搭推荐详细设计](detailed-styling.md) · [跨平台比价详细设计](detailed-pricing.md) · [ADR 目录](../adr/README.md) · [数据库 ER 图与约束](database-design.md) · [客户端 OpenAPI](../api/openapi.yaml) · [复核用例](#review)
 
-客户端只依赖 OpenAPI。下面说明一次请求进入服务端后，哪个模块负责查数据，哪个模块允许改状态，失败时调用方还能保留什么。前两节对照 [#108 服务端代码](https://github.com/MXH814/DressWell/tree/4d35a07f8dec0e5824335854b96bf37a992e97a7/services/api-server/src)。第三节的顾问和搜款属于设计提案，不增加公开路由。
+客户端只依赖 OpenAPI。下面说明一次请求进入服务端后，哪个模块负责查数据，哪个模块允许改状态，失败时调用方还能保留什么。前两节对照线上默认运行的 AIDAP Edge 原生实现（[`supabase/functions/api-proxy/`](../../supabase/functions/api-proxy/index.ts) + [`infra/aidap/client-api.sql`](../../infra/aidap/client-api.sql)）及同契约 NestJS 参考实现（[#108 服务端代码](https://github.com/MXH814/DressWell/tree/4d35a07f8dec0e5824335854b96bf37a992e97a7/services/api-server/src)）。第三节的顾问和搜款属于设计提案，不增加公开路由。
 
 ## 1　身份、图片与读操作
 
