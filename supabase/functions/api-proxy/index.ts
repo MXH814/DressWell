@@ -1,3 +1,5 @@
+import { type EdgeEnv, handleClientApi } from "./client-api.ts";
+import { ApiProblem } from "./domain.ts";
 import { handlePool, PoolError, poolPath } from "./product-pool.ts";
 
 const CORS_HEADERS: Record<string, string> = {
@@ -115,159 +117,26 @@ async function proxyToUpstream(
   });
 }
 
-class UserSyncError extends Error {}
-class AccountDisabled extends Error {}
-
-async function authBody(req: Request): Promise<Record<string, unknown>> {
-  const value = await req.json().catch(() => null);
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function normalizeExpiresIn(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1
-    ? Math.trunc(value)
-    : 3600;
-}
-
-function authFailure(
-  status: number,
-  payload: Record<string, unknown>,
-  fallback: Response,
-  bearer = false,
-): Response {
-  if (status === 429) return jsonFail("RATE_LIMITED", "请稍后再试。", 429);
-  if (status >= 500) {
-    return jsonFail("SERVICE_UNAVAILABLE", "登录服务暂时不可用。", 503);
-  }
-  if (payload.error_code === "email_not_confirmed") {
-    return jsonFail("EMAIL_CONFIRMATION_REQUIRED", "请先完成邮箱确认。", 403);
-  }
-  if (
-    bearer &&
-    /expired/i.test(
-      String(
-        payload.msg ?? payload.error_description ?? payload.error_code ?? "",
-      ),
-    )
-  ) {
-    return jsonFail("TOKEN_EXPIRED", "会话已过期，请刷新。", 401);
-  }
-  return fallback;
-}
-
-async function userStoreRows(
-  url: URL,
-  init: RequestInit,
-): Promise<Array<Record<string, unknown>>> {
-  const response = await fetch(url, init).catch((cause) => {
-    throw new UserSyncError("Business user store request failed", { cause });
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new UserSyncError(
-      "Business user store returned HTTP " + response.status,
-    );
-  }
-  const rows: unknown = await response.json().catch(() => null);
-  if (!Array.isArray(rows)) {
-    throw new UserSyncError("Business user store returned an invalid response");
-  }
-  return rows;
-}
-
-async function syncUserRow(
-  supabaseUrl: string,
-  serviceRoleKey: string,
-  supaUser: Record<string, unknown>,
-  fallbackDisplayName?: string,
-): Promise<Record<string, unknown>> {
-  const authUserId = supaUser.id;
-  if (
-    typeof authUserId !== "string" ||
-    !authUserId ||
-    !supabaseUrl ||
-    !serviceRoleKey
-  ) {
-    throw new UserSyncError(
-      "Business user identity or store configuration is missing",
-    );
-  }
-
-  const email =
-    typeof supaUser.email === "string" && supaUser.email.trim().length > 0
-      ? supaUser.email.trim().toLowerCase()
-      : null;
-  const userMeta =
-    supaUser.user_metadata && typeof supaUser.user_metadata === "object"
-      ? (supaUser.user_metadata as Record<string, unknown>)
-      : {};
-  const rawDisplayName =
-    (typeof userMeta.display_name === "string" &&
-      userMeta.display_name.trim()) ||
-    (typeof userMeta.displayName === "string" && userMeta.displayName.trim()) ||
-    fallbackDisplayName ||
-    null;
-  const displayName = rawDisplayName ? rawDisplayName.slice(0, 80) : null;
-
-  const usersUrl = new URL(supabaseUrl + "/rest/v1/User");
-  const existingUrl = new URL(usersUrl);
-  existingUrl.searchParams.set("authUserId", "eq." + authUserId);
-  existingUrl.searchParams.set("limit", "1");
-  const serviceHeaders = {
-    apikey: serviceRoleKey,
-    Authorization: "Bearer " + serviceRoleKey,
-    "Content-Type": "application/json",
-  };
-
-  let [row] = await userStoreRows(existingUrl, { headers: serviceHeaders });
-  if (!row) {
-    usersUrl.searchParams.set("on_conflict", "authUserId");
-    const nowIso = new Date().toISOString();
-    [row] = await userStoreRows(usersUrl, {
-      method: "POST",
-      headers: {
-        ...serviceHeaders,
-        Prefer: "resolution=ignore-duplicates,return=representation",
-      },
-      body: JSON.stringify({
-        id: createId("usr"),
-        authUserId,
-        authProvider: "supabase",
-        email,
-        displayName,
-        isAnonymous: Boolean(supaUser.is_anonymous),
-        status: "active",
-        metadata: {},
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      }),
-    });
-    if (!row) {
-      // A simultaneous first login inserted the row. Read its persisted ID.
-      [row] = await userStoreRows(existingUrl, { headers: serviceHeaders });
-    }
-  }
-  if (typeof row?.id !== "string" || !row.id || row.authUserId !== authUserId) {
-    throw new UserSyncError(
-      "Business user store did not return the persisted identity",
-    );
-  }
-  if (row.status !== "active") throw new AccountDisabled();
-  const persistedDisplay =
-    typeof row.displayName === "string" && row.displayName.length > 0
-      ? row.displayName.slice(0, 80)
-      : displayName;
+function readEnv(): EdgeEnv {
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const userPhotosBucket =
+    Deno.env.get("DRESSWELL_BUCKET_USER_PHOTOS") ??
+    Deno.env.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS") ??
+    "dresswell-user-photos";
+  const rawEvidence = Deno.env.get("PRICE_EVIDENCE_MODE");
+  const isProd = Deno.env.get("NODE_ENV") === "production";
+  const evidenceMode =
+    !isProd && rawEvidence === "acceptance_fixture"
+      ? "acceptance_fixture"
+      : "verified_snapshot";
   return {
-    userId: row.id,
-    // Pre-migration User rows have no role. Never grant access from user_metadata.
-    role: row.role === "quote_maintainer" ? "quote_maintainer" : "member",
-    authUserId: row.authUserId,
-    email: typeof row.email === "string" ? row.email : email,
-    displayName: persistedDisplay ?? null,
-    isAnonymous: Boolean(row.isAnonymous),
-    status: row.status ?? "active",
+    supabaseUrl,
+    anonKey,
+    serviceRoleKey,
+    userPhotosBucket,
+    evidenceMode,
   };
 }
 
@@ -289,12 +158,13 @@ async function handleRequest(req: Request): Promise<Response> {
       throw error;
     }
   }
+
   const upstreamBase = (Deno.env.get("UPSTREAM_API_BASE_URL") ?? "").replace(
     /\/+$/,
     "",
   );
 
-  // 1. Transparent pass-through when full NestJS upstream is active
+  // 1. Optional transparent pass-through when a separate NestJS upstream is explicitly configured
   if (upstreamBase) {
     try {
       return await proxyToUpstream(req, upstreamBase, apiPath, url.search);
@@ -316,13 +186,7 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
-  const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  const userPhotosBucket =
-    Deno.env.get("DRESSWELL_BUCKET_USER_PHOTOS") ??
-    Deno.env.get("SUPABASE_STORAGE_BUCKET_USER_PHOTOS") ??
-    "dresswell-user-photos";
+  const env = readEnv();
 
   // 2. Native AIDAP Health & Readiness endpoints
   if (req.method === "GET" && apiPath === "/api/v1/health") {
@@ -338,17 +202,32 @@ async function handleRequest(req: Request): Promise<Response> {
 
   if (req.method === "GET" && apiPath === "/api/v1/health/ready") {
     const authHeaders = {
-      apikey: serviceRoleKey || anonKey,
-      Authorization: `Bearer ${serviceRoleKey || anonKey}`,
+      apikey: env.serviceRoleKey || env.anonKey,
+      Authorization: `Bearer ${env.serviceRoleKey || env.anonKey}`,
     };
-    const [dbRes, authRes] = await Promise.allSettled([
-      fetch(`${supabaseUrl}/rest/v1/User?select=id&limit=1`, {
+    const [dbRes, authRes, bucketRes] = await Promise.allSettled([
+      fetch(`${env.supabaseUrl}/rest/v1/User?select=id&limit=1`, {
         headers: authHeaders,
+        signal: AbortSignal.timeout(3500),
       }),
-      fetch(`${supabaseUrl}/auth/v1/settings`, { headers: authHeaders }),
+      fetch(`${env.supabaseUrl}/auth/v1/settings`, {
+        headers: authHeaders,
+        signal: AbortSignal.timeout(3500),
+      }),
+      fetch(`${env.supabaseUrl}/storage/v1/bucket/${env.userPhotosBucket}`, {
+        headers: authHeaders,
+        signal: AbortSignal.timeout(3500),
+      }),
     ]);
     const dbReady = dbRes.status === "fulfilled" && dbRes.value.ok;
     const authConfigured = authRes.status === "fulfilled" && authRes.value.ok;
+    let bucketPrivate = false;
+    if (bucketRes.status === "fulfilled" && bucketRes.value.ok) {
+      const bucketInfo = (await bucketRes.value.json().catch(() => ({}))) as {
+        public?: boolean;
+      };
+      bucketPrivate = bucketInfo.public === false;
+    }
     if (!dbReady) {
       return jsonFail(
         "DATABASE_NOT_READY",
@@ -359,303 +238,40 @@ async function handleRequest(req: Request): Promise<Response> {
     if (!authConfigured) {
       return jsonFail("AUTH_NOT_READY", "AIDAP Auth is not ready", 503);
     }
+    if (!bucketPrivate) {
+      return jsonFail(
+        "SERVICE_UNAVAILABLE",
+        "Private storage bucket is not ready",
+        503,
+      );
+    }
     return jsonOk({
       status: "ready",
       database: { provider: "postgresql", connected: dbReady },
       auth: { provider: "supabase", configured: authConfigured },
-      storage: { provider: "supabase", userPhotosBucket },
+      storage: { provider: "supabase", userPhotosBucket: env.userPhotosBucket },
     });
   }
 
-  // 3. Native AIDAP Auth endpoints (/api/v1/auth/* & /api/v1/users/me)
-  if (req.method === "POST" && apiPath === "/api/v1/auth/anonymous") {
-    const body = await authBody(req);
-    const displayName =
-      typeof body.displayName === "string" ? body.displayName.trim() : undefined;
-    const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
-      method: "POST",
-      headers: {
-        apikey: anonKey || serviceRoleKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        data: displayName ? { display_name: displayName } : {},
-      }),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    if (!res.ok || !payload.access_token || !payload.user) {
-      return jsonFail(
-        "AUTH_ANONYMOUS_FAILED",
-        String(
-          payload.msg ?? payload.error_description ?? "Anonymous sign-in failed",
-        ),
-        res.status || 400,
-      );
-    }
-    const user = await syncUserRow(
-      supabaseUrl,
-      serviceRoleKey,
-      payload.user as Record<string, unknown>,
-      displayName,
-    );
-    return jsonOk({
-      tokenType: "Bearer",
-      accessToken: payload.access_token,
-      refreshToken: payload.refresh_token ?? null,
-      expiresIn: normalizeExpiresIn(payload.expires_in),
-      user,
-    });
+  // 3. Native AIDAP 35-operation OpenAPI client API
+  const handled = await handleClientApi(req, apiPath, url, env);
+  if (handled) {
+    return jsonOk(handled.data, handled.status);
   }
 
-  if (req.method === "POST" && apiPath === "/api/v1/auth/register") {
-    const body = await authBody(req);
-    const email =
-      typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    const password = typeof body.password === "string" ? body.password : "";
-    const displayName =
-      typeof body.displayName === "string" ? body.displayName.trim() : undefined;
-    if (
-      !email ||
-      email.length > 254 ||
-      password.length < 8 ||
-      password.length > 128 ||
-      (body.displayName !== undefined &&
-        (!displayName || displayName.length > 80)) ||
-      Object.keys(body).some(
-        (k) => !["email", "password", "displayName"].includes(k),
-      )
-    ) {
-      return jsonFail("VALIDATION_ERROR", "请检查邮箱、密码和昵称。", 400);
-    }
-    const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
-      method: "POST",
-      headers: {
-        apikey: anonKey || serviceRoleKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        email,
-        password,
-        data: displayName ? { display_name: displayName } : {},
-      }),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    if (!res.ok) {
-      return authFailure(
-        res.status,
-        payload,
-        jsonFail("VALIDATION_ERROR", "请检查注册信息。", 400),
-      );
-    }
-    const supaUser = (payload.user ?? payload) as Record<string, unknown>;
-    const user = await syncUserRow(
-      supabaseUrl,
-      serviceRoleKey,
-      supaUser,
-      displayName,
-    );
-    const hasActiveToken =
-      typeof payload.access_token === "string" &&
-      payload.access_token.length > 0 &&
-      typeof payload.refresh_token === "string" &&
-      payload.refresh_token.length > 0;
-    return jsonOk(
-      {
-        tokenType: "Bearer",
-        accessToken: hasActiveToken ? payload.access_token : null,
-        refreshToken: hasActiveToken ? payload.refresh_token : null,
-        expiresIn: hasActiveToken
-          ? normalizeExpiresIn(payload.expires_in)
-          : null,
-        confirmationRequired: !hasActiveToken,
-        user,
-      },
-      201,
-    );
-  }
-
-  if (req.method === "POST" && apiPath === "/api/v1/auth/login") {
-    const body = await authBody(req);
-    if (
-      typeof body.email !== "string" ||
-      !body.email ||
-      body.email.length > 254 ||
-      typeof body.password !== "string" ||
-      !body.password ||
-      body.password.length > 128 ||
-      Object.keys(body).some((k) => !["email", "password"].includes(k))
-    ) {
-      return jsonFail("VALIDATION_ERROR", "请检查邮箱和密码。", 400);
-    }
-    const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: {
-        apikey: anonKey || serviceRoleKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        email: body.email,
-        password: body.password,
-      }),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    if (
-      !res.ok ||
-      !payload.access_token ||
-      !payload.refresh_token ||
-      !payload.user
-    ) {
-      return authFailure(
-        res.status,
-        payload,
-        jsonFail("INVALID_CREDENTIALS", "邮箱或密码错误。", 401),
-      );
-    }
-    const user = await syncUserRow(
-      supabaseUrl,
-      serviceRoleKey,
-      payload.user as Record<string, unknown>,
-    );
-    return jsonOk({
-      tokenType: "Bearer",
-      accessToken: payload.access_token,
-      refreshToken: payload.refresh_token,
-      expiresIn: normalizeExpiresIn(payload.expires_in),
-      confirmationRequired: false,
-      user,
-    });
-  }
-
-  if (req.method === "POST" && apiPath === "/api/v1/auth/refresh") {
-    const body = await authBody(req);
-    if (
-      typeof body.refreshToken !== "string" ||
-      !body.refreshToken ||
-      Object.keys(body).length !== 1
-    ) {
-      return jsonFail("VALIDATION_ERROR", "请提供刷新令牌。", 400);
-    }
-    const res = await fetch(
-      `${supabaseUrl}/auth/v1/token?grant_type=refresh_token`,
-      {
-        method: "POST",
-        headers: {
-          apikey: anonKey || serviceRoleKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ refresh_token: body.refreshToken }),
-      },
-    );
-    const payload = (await res.json().catch(() => ({}))) as Record<
-      string,
-      unknown
-    >;
-    if (
-      !res.ok ||
-      !payload.access_token ||
-      !payload.refresh_token ||
-      !payload.user
-    ) {
-      return authFailure(
-        res.status,
-        payload,
-        jsonFail("INVALID_REFRESH_TOKEN", "请重新登录。", 401),
-      );
-    }
-    const user = await syncUserRow(
-      supabaseUrl,
-      serviceRoleKey,
-      payload.user as Record<string, unknown>,
-    );
-    return jsonOk({
-      tokenType: "Bearer",
-      accessToken: payload.access_token,
-      refreshToken: payload.refresh_token,
-      expiresIn: normalizeExpiresIn(payload.expires_in),
-      confirmationRequired: false,
-      user,
-    });
-  }
-
-  if (req.method === "POST" && apiPath === "/api/v1/auth/logout") {
-    const authHeader = req.headers.get("authorization") ?? "";
-    if (!authHeader.toLowerCase().startsWith("bearer ")) {
-      return jsonFail("UNAUTHENTICATED", "请先登录。", 401);
-    }
-    const res = await fetch(`${supabaseUrl}/auth/v1/logout?scope=local`, {
-      method: "POST",
-      headers: {
-        apikey: anonKey || serviceRoleKey,
-        Authorization: authHeader,
-      },
-    });
-    if (!res.ok) {
-      return authFailure(
-        res.status,
-        (await res.json().catch(() => ({}))) as Record<string, unknown>,
-        jsonFail("UNAUTHENTICATED", "会话无效。", 401),
-        true,
-      );
-    }
-    return jsonOk({ loggedOut: true });
-  }
-
-  if (req.method === "GET" && apiPath === "/api/v1/users/me") {
-    const authHeader = req.headers.get("authorization") ?? "";
-    if (!authHeader.toLowerCase().startsWith("bearer ")) {
-      return jsonFail("UNAUTHENTICATED", "请先登录。", 401);
-    }
-    const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: {
-        apikey: anonKey || serviceRoleKey,
-        Authorization: authHeader,
-      },
-    });
-    if (!userRes.ok) {
-      return authFailure(
-        userRes.status,
-        (await userRes.json().catch(() => ({}))) as Record<string, unknown>,
-        jsonFail("UNAUTHENTICATED", "会话无效。", 401),
-        true,
-      );
-    }
-    const supaUser = (await userRes.json()) as Record<string, unknown>;
-    const user = await syncUserRow(supabaseUrl, serviceRoleKey, supaUser);
-    return jsonOk(user);
-  }
-
-  return jsonFail(
-    "UPSTREAM_API_NOT_BOUND",
-    `Endpoint ${apiPath} requires the full DressWell NestJS API upstream (UPSTREAM_API_BASE_URL).`,
-    503,
-    { apiPath },
-  );
+  return jsonFail("RESOURCE_NOT_FOUND", "未找到该资源。", 404);
 }
 
 Deno.serve(async (req: Request) => {
   try {
     return await handleRequest(req);
   } catch (error) {
-    if (error instanceof AccountDisabled) {
-      return jsonFail("FORBIDDEN", "当前账号不可用。", 403);
+    if (error instanceof ApiProblem) {
+      return jsonFail(error.code, error.message, error.status, error.details);
     }
-    if (!(error instanceof UserSyncError)) {
-      return jsonFail("SERVICE_UNAVAILABLE", "服务暂时不可用。", 503);
-    }
-    console.error(error.message);
-    return jsonFail(
-      "USER_SYNC_FAILED",
-      "Unable to load your user profile. Please try again.",
-      503,
-    );
+    console.error({
+      kind: error instanceof Error ? error.name : "unknown",
+    });
+    return jsonFail("SERVICE_UNAVAILABLE", "服务暂时不可用，请稍后重试。", 503);
   }
 });
