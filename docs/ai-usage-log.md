@@ -24,3 +24,24 @@
 [PR #118](https://github.com/MXH814/DressWell/pull/118) 的 Copilot 评审指出 UC-11 的场合来源和提示责任尚不明确。Codex 对照访谈 A04、#78 的请求字段和 #108 的服务端草案，补写了[客户端保留场合、服务端返回通用提醒及客户端补充提示的方案](design-traceability.md#uc-11-面试衬衫)，列出三种响应的验收判据。12 月 16 日，组长复核了 55 处接口引用，服务端负责人补充了两项用例的验收边界，客户端负责人批准了同一版文档。详见[人工评审记录](design-traceability.md#人工评审记录)。实际联调结果待补。
 
 12 月 17 日，[任务 #126](https://github.com/MXH814/DressWell/issues/126)。Codex 整合第五课需求分析规约，从矩阵的主要分析类列生成反查索引，核对图源行号与两端评审原文。依据[组长在 PR #129 的确认](https://github.com/MXH814/DressWell/pull/129#pullrequestreview-6385326101)，将规约和课程检查表同步更新为“第五课需求分析规约经教师口头评审通过”。
+
+## 第七课需求追溯与用户验收
+
+2026 年 12 月 24 日 · [任务 #170](https://github.com/MXH814/DressWell/issues/170) · [构件追溯与分轮验收表](lesson-7-acceptance.md)
+
+Codex 按课堂反馈统一需求分析规约、矩阵和引用中的 v1.0 标记，保留原有需求、产品增量和 API 版本。对照 21 张故事卡、概要设计、OpenAPI、[#169 详设稿](https://github.com/MXH814/DressWell/pull/169)和 [#166 用例稿](https://github.com/MXH814/DressWell/pull/166)起草两张构件追溯表和三轮用户验收步骤。
+
+### 已有人工复核与本稿处理
+
+| 12 月 23 日的评审依据 | 本稿采用的意见 |
+| --- | --- |
+| 马祥珲复核[测试计划](https://github.com/MXH814/DressWell/pull/165#pullrequestreview-6479860996)和[构件用例](https://github.com/MXH814/DressWell/pull/166#pullrequestreview-6479861945) | 补明 UC-21 先打开公开示例再直访私人资源。P02 逐条查平台、来源和核验时间，P04、P05 核对界面未宣称跨平台成功。 |
+| 唐正浩[复核两构件的 14 条用例](https://github.com/MXH814/DressWell/pull/166#pullrequestreview-6481900620) | 从 R01 至 R08 和 P01 至 P06 回查详设，区分换鞋预览和已存搭配的修改，单列优惠资格未知和明确无资格。 |
+| 马祥珲[复跑客户端测试](https://github.com/MXH814/DressWell/pull/167#pullrequestreview-6479870737)，唐正浩[核对验证范围](https://github.com/MXH814/DressWell/pull/167#pullrequestreview-6481901236) | 分开记录主分支和手填条件分支。样例、模拟接口及服务端单独验证均不足以判定真机全流程通过。 |
+| 马祥珲要求详设修正[替换缺项结构](https://github.com/MXH814/DressWell/pull/169#discussion_r5034877491)并[补齐报价维护契约](https://github.com/MXH814/DressWell/pull/169#discussion_r5034877498) | 对照当前契约，用数组元素的位置和原因判断无替代，补列作废所需的报价标识、幂等键、状态和原因。详设修订由原 PR 跟踪。 |
+
+### 本次检查与待复核项
+
+Codex 在主分支 [c39902d](https://github.com/MXH814/DressWell/commit/c39902d35db968b63b0e334dbaaac815fdc3adaa) 的[推荐和比价函数](../supabase/functions/api-proxy/domain.ts)上用 Node.js 24.16.0 做了本地抽查。构造已筛选衣物和模拟报价，核对手填条件、空衣橱、连衣裙互斥、锁定与缺项、两种券资格的排序、同平台多店、到期与零有效报价、运费和券资格同时未知，结果符合表中对应预期。未执行数据库筛选、维护写入、页面联调或非功能实测。
+
+上述评审针对各自原稿。[本次任务](https://github.com/MXH814/DressWell/issues/170)的独立人工复核待完成，重点核对详设修订后的对应条款、三轮验收范围与证据。复核后按实际评审人、日期、提交和采纳或退回理由补记。

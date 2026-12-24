@@ -2,7 +2,7 @@
 
 - **文档状态**：第 4 课（第 12 周）分析模型互查修订稿，已对照 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)、[核心分析类图](class-diagram.md) 及 [第四课核对记录](../docs/week4-requirements-review.md) 补齐异常、超时与失败分支。
 - **关联任务**：[#41](https://github.com/MXH814/DressWell/issues/41)
-- **依据文档**：[软件需求规格说明书](../docs/requirements-srs.md) · [需求追溯矩阵 v1](../docs/requirements-traceability.md) · [核心分析类图](class-diagram.md) · [课程检查点](../docs/course.md)
+- **依据文档**：[软件需求规格说明书](../docs/requirements-srs.md) · [需求追溯矩阵 v1.0](../docs/requirements-traceability.md) · [核心分析类图](class-diagram.md) · [课程检查点](../docs/course.md)
 - **协作分工**：臧真宇（`@yuyu-yu-yu`）起草交互顺序图并按客户端交互原型与组内评审修订；唐正浩（`@xieluyao60-coder`）已完成架构与分析类对齐（`6faf475`）；胡知鱼（`@Chloeee-fish`）核对用例对应与基线边界；方鹭洋（`@fangluyang7-debug`）复核异常路径、超时判据与状态转换。
 
 ---
@@ -308,7 +308,7 @@ sequenceDiagram
 
 1. **与当前移动端交互原型的一致性**：本稿三幅顺序图已与第 4 课前组内体验的移动端试搭间原型对齐——试搭页围绕「上装／下装／鞋履」切换、单品锁定替换与按需查看尺码对照，底部一键跳转比价；比价页优先呈现目标规格的当前最低到手价，其余有效报价、优惠券开关与已排除报价按需展开，并衔接「登记已买待收 → 留用入橱 / 退货」闭环。
 2. **群内新讨论功能（待按变更流程评估，不越出 SRS v1.0 基线）**：2026-12-03 组内讨论提出后续可补充 **「个人中心（昵称与基础设置）」「身高／体重等身体参数录入」及「基于参数生成 2D 静态人物／卡通上身试穿效果」**。按已发布的 [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0)，身材档案选码与虚拟试衣当前属于后续延后项，本次第 4 课互查稿严格对齐 SRS v1.0 范围，不擅自扩写基线；后续如需纳入增量开发，将由团队通过 [需求变更入口 #47](https://github.com/MXH814/DressWell/issues/47) 提交变更申请，评审通过后再同步更新 SRS、类图与顺序图。
-3. **独立图源**：[图 1 购前试搭与断网恢复](try-on-sequence.mmd)、[图 2 指定规格比价](price-comparison-sequence.mmd)、[图 3 留用、退货与试穿反馈](keep-return-sequence.mmd)。各用例对应的图号与阶段见[需求追溯矩阵](../docs/requirements-traceability.md)。
+3. **独立图源**：[图 1 购前试搭与断网恢复](try-on-sequence.mmd)、[图 2 指定规格比价](price-comparison-sequence.mmd)、[图 3 留用、退货与试穿反馈](keep-return-sequence.mmd)。各用例对应的图号与阶段见[需求追溯矩阵 v1.0](../docs/requirements-traceability.md)。
 
 ---
 
