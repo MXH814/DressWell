@@ -88,7 +88,8 @@ services/api-server/            同契约 NestJS 参考实现、本地 selftest 
 ## 部署流水线与验收口径
 
 - **部署记录（北京时间 2026 年 12 月 24 日）**。[自动部署流程](../../.github/workflows/deploy-aidap.yml)调用[部署脚本](../../infra/aidap/bootstrap-cloud.sh)。[19:42 的运行](https://github.com/MXH814/DressWell/actions/runs/51577078216)成功。[19:47 的运行](https://github.com/MXH814/DressWell/actions/runs/51577838141)在第 7 步发布前端时失败。Pages 数据面不可用，CLI 改用管理 API，`dcdn:CreatePagesDeploy` 返回 403。资源上传和环境变量同步成功不能证明该版本已发布。
-- **共享环境核验**。当晚只读检查中，`/functions/v1/aidap-health` 显示 `upstreamApi.configured=false`。`/api/v1/health/ready`、`/api/v1/public/examples`、`/api/v1/product-pool/stats` 均返回 200，商品池共 138,662 条。验证前端时还需核对 Pages 当前版本、实际请求目标和登录后的用户流程。
+- **共享环境核验**。当晚只读检查中，`/functions/v1/aidap-health` 显示 `upstreamApi.configured=false`。`/api/v1/health/ready`、`/api/v1/public/examples`、`/api/v1/product-pool/stats` 均返回 200，商品池共 138,662 条。访客请求 `/api/v1/wardrobe/items` 返回 `401 UNAUTHENTICATED`。
+- **托管前端核验（当晚 23:33）**。Pages 当前部署 `znamjex3x6` 对应 [#112](https://github.com/MXH814/DressWell/pull/112)。使用有效预览链接读取页面与脚本，脚本仍用同源路径请求公开示例。该地址虽然返回 200，内容却是页面 HTML。同路径直接请求共享网关得到 JSON，含 1 套搭配、3 件单品。[#173](https://github.com/MXH814/DressWell/pull/173) 已在主分支加入可配置网关地址，需发布包含该改动且配置了 `VITE_API_BASE_URL` 的前端，再从托管页复核请求域名、响应类型和三件单品的展示。登录态和真机连续操作另行验收。
 - **分阶段真实验收顺序**：
 
 | 交付顺序 | 用真实数据验证什么 | 记录什么 |
