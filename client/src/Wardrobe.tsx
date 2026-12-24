@@ -10,6 +10,11 @@ type Props = {
   onBack: (changed: boolean) => void;
 };
 
+function sameTags(left: string[] | undefined, right: string[] | undefined) {
+  if (left === undefined || right === undefined) return left === right;
+  return left.length === right.length && left.every((tag, i) => tag === right[i]);
+}
+
 export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
   const [items, setItems] = useState<Item[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(0);
@@ -20,6 +25,8 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const existing = editing && editing !== 'new' ? editing : undefined;
   const pending = useRef<Draft | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
+  const tagInput = useRef<HTMLInputElement>(null);
 
   async function run<T>(action: (token: string) => Promise<T>, success: (value: T) => void) {
     if (busy) return;
@@ -53,6 +60,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
   function open(item: Item | 'new' | null) {
     pending.current = null;
     setEditing(item);
+    setTags(item && item !== 'new' ? item.sceneTags ?? [] : []);
     setMessage('');
   }
 
@@ -67,6 +75,22 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
     setMessage(saved.title + '已保存');
   }
 
+  function addTag() {
+    const input = tagInput.current!;
+    const tag = input.value.trim();
+    if (!tag) return tags;
+    if ([...tag].length > 32 || (tags.length >= 10 && !tags.includes(tag))) {
+      setMessage('最多添加 10 个标签，每个最多 32 个字。');
+      input.focus();
+      return;
+    }
+    const next = tags.includes(tag) ? tags : [...tags, tag];
+    setTags(next);
+    input.value = '';
+    setMessage('');
+    return next;
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -75,10 +99,15 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
     const title = String(data.get('title')).trim();
     const category = data.get('category') as Item['category'];
     if (existing && !title) return setMessage('请输入衣物名称。');
-    if (existing && !file && existing.title === title && existing.category === category) return open(null);
+    const selected = addTag();
+    if (!selected) return;
+    // An omitted field preserves existing tags. An empty array explicitly clears them.
+    const sceneTags = sameTags(selected, existing?.sceneTags ?? []) ? undefined : selected;
+    if (existing && !file && sceneTags === undefined && existing.title === title && existing.category === category) return open(null);
     const prior = pending.current;
-    if (!prior || prior.photo !== file || prior.title !== title || prior.category !== category) {
-      pending.current = { title, category, photo: file, createKey: crypto.randomUUID(),
+    if (!prior || prior.photo !== file || prior.title !== title || prior.category !== category ||
+        !sameTags(prior.sceneTags, sceneTags)) {
+      pending.current = { title, category, sceneTags, photo: file, createKey: crypto.randomUUID(),
         uploadKey: prior && prior.photo === file ? prior.uploadKey : crypto.randomUUID(),
         assetId: prior?.photo === file ? prior?.assetId : undefined };
     }
@@ -101,6 +130,24 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <label>名称<input name="title" maxLength={80} defaultValue={existing?.title} placeholder="例如 灰色羊毛外套" disabled={busy} /></label>
+        <div className="scene-tags">
+          <label htmlFor="scene-tag">场合标签（选填）</label>
+          <div className="tag-entry">
+            <input id="scene-tag" ref={tagInput} placeholder="例如 下雨，每次填一个" disabled={busy}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  addTag();
+                }
+              }} />
+            <button className="text-button" type="button" disabled={busy} onClick={addTag}>添加</button>
+          </div>
+          {tags.length > 0 && <div className="tag-list">{tags.map(tag =>
+            <button key={tag} type="button" disabled={busy} aria-label={'移除标签 ' + tag}
+              onClick={() => { setTags(tags.filter(value => value !== tag)); setMessage(''); }}>
+              {tag} ×
+            </button>)}</div>}
+        </div>
         <label>照片（选填）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy} /></label>
         <button className="swap" disabled={busy}>保存衣物</button>
       </form> : <>
@@ -112,6 +159,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
               <span className="swatch">{categories[item.category]}</span>}
             <button className="edit-item" disabled={busy} onClick={() => open(item)}>
               <strong>{item.title}</strong><small>{categories[item.category]} · 编辑</small>
+              {!!item.sceneTags?.length && <small className="tag-summary">{item.sceneTags.join(' · ')}</small>}
             </button>
             {item.wearability === 'returned' ? <small>已退货</small> :
               <button className="wear" aria-label={item.title + '可穿'} role="switch" aria-checked={available}

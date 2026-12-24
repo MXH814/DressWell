@@ -7,7 +7,7 @@
 | 打开 | 看哪里 |
 | --- | --- |
 | [models 目录](https://github.com/MXH814/DressWell/tree/main/models) | 类图、状态图和三张顺序图的独立源文件。 |
-| [需求追溯矩阵](requirements-traceability.md) | 需求 ID、用例、分析类和对应图。现场可用浏览器搜索 `UC-13`。 |
+| [需求追溯矩阵 v1.0](requirements-traceability.md) | 需求 ID、用例、分析类和对应图。现场可用浏览器搜索 `UC-13`。 |
 | [SRS v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0) | 已发布的需求基线和变更记录。 |
 
 ## 8 分钟讲解
@@ -67,7 +67,7 @@
 
 ## 现场追溯
 
-1. [定位矩阵中的 FR-13 / UC-13](requirements-traceability.md?plain=1#L27)。在同一行指出四个分析类、图 3 B 和状态转换入口。
+1. [定位矩阵中的 FR-13 / UC-13](requirements-traceability.md#uc-13)。在同一行指出四个分析类、图 3 B 和状态转换入口。
 2. [打开 UC-13 验收行](https://github.com/MXH814/DressWell/blob/v1.0/docs/requirements-srs.md?plain=1#L74)。确认留用后，原来的图片、规格和整套搭配可以找回。
 3. [回到图 3 B](../models/keep-return-sequence.mmd?plain=1#L14-L40)，指出读回原标识和失败回滚的两段消息。[状态图 UC-13](../models/state-diagram.md#uc-13)可反查失败后仍是「已买待收」。
 

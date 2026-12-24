@@ -1,0 +1,11 @@
+.examples h1 { font-size: 16px; }
+.example-look { min-height: 0; display: grid; grid-template-rows: auto minmax(120px, 1fr) auto auto; overflow: auto; }
+.example-look .heading { overflow-wrap: anywhere; }
+.example-look .heading small { flex: none; max-width: 35%; }
+.example-look .scene { position: relative; }
+.example-look .scene small { position: absolute; bottom: 4px; }
+.example-look ul { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 12px; padding: 14px 0; margin: 0; list-style: none; }
+.example-look li { font-size: 14px; overflow-wrap: anywhere; }
+.example-look nav { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #dedbd2; }
+.example-look nav button:disabled { opacity: .45; }
+.example-state { display: grid; align-content: center; justify-items: center; gap: 18px; }
