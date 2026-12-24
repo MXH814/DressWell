@@ -4,15 +4,7 @@
 
 ## 交付日期
 
-以下是小组按 2027 年 1 月 10 日答辩倒排的内部截止日。每次交付要留出联调时间，建议提前两天开 PR。
-
-| 截止日 | 交付范围 | 验收时实际操作 |
-| --- | --- | --- |
-| [12 月 23 日 · v0.1](https://github.com/MXH814/DressWell/milestone/1) | 衣橱与第一套搭配 | 登记衣物，排除不可穿单品，按场合搭配并局部替换。 |
-| [12 月 31 日 · v0.2](https://github.com/MXH814/DressWell/milestone/2) | 买前搭配与比价 | 将待购衣物与已有衣物试搭。按同款同色同码比价，核对来源和更新时间。只有一个有效平台时明确提示。 |
-| [1 月 6 日 · v0.3](https://github.com/MXH814/DressWell/milestone/3) | 从购入到日常穿着 | 走通收货、留用入橱、复用搭配和反馈，再演示退货后排除推荐。 |
-
-1 月 7 日至 9 日集中做整体验收、部署核验、缺陷回归、答辩彩排和演示备份。出现延期时在原 Issue 记录原因、受影响场景和调整方案。
+答辩定于 **2027 年 1 月 8 日**。三轮分别在 [12 月 24 日 · v0.1](https://github.com/MXH814/DressWell/milestone/1)、[12 月 31 日 · v0.2](https://github.com/MXH814/DressWell/milestone/2)、[1 月 7 日 · v0.3](https://github.com/MXH814/DressWell/milestone/3) 截止，时间均为北京时间 24:00。调整排期时同步更新对应的 GitHub 里程碑和[迭代计划](iteration-plan.md)。每轮按实际验收结果发布版本。
 
 ## 从接任务到合并
 

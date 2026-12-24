@@ -1,8 +1,8 @@
-# 穿好需求追溯矩阵 v1
+# 穿好需求追溯矩阵 v1.0
 
-2026 年 12 月 17 日 · [需求分析规约](requirements-analysis.md) · [按分析类反查用例](#按分析类反查用例)
+2026 年 12 月 24 日 · [需求分析规约 v1.0](requirements-analysis.md) · [按分析类反查用例](#按分析类反查用例)
 
-v1 沿用 SRS v1.0 的 21 条基线，整合 [#73 的模型复核](https://github.com/MXH814/DressWell/pull/73#pullrequestreview-6293584849)和 [#118 的设计复核](https://github.com/MXH814/DressWell/pull/118#pullrequestreview-6372718345)。[第六课设计追溯](design-traceability.md)按交付增量列出每个用例对应的页面、服务端职责、接口操作与验收结果。
+本表沿用 SRS v1.0 的 21 条需求，整合 [#73 的模型复核](https://github.com/MXH814/DressWell/pull/73#pullrequestreview-6293584849)和 [#118 的设计复核](https://github.com/MXH814/DressWell/pull/118#pullrequestreview-6372718345)。[第六课设计追溯](design-traceability.md)按交付增量列出每个用例对应的页面、服务端职责、接口操作与预期结果。[第七课构件追溯](lesson-7-acceptance.md)将穿搭推荐、跨平台比价关联到详细设计和测试用例。
 
 本期共 21 个用例，其中 18 个功能用例、3 个非功能需求用例（性能、安全、可用性）。业务描述和 Given / When / Then 见[需求规格说明书](requirements-srs.md)，便于组内阅读的版本见[需求评审清单](第三周需求评审清单.md)。
 

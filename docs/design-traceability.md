@@ -1,6 +1,6 @@
 # 第六课需求与概要设计追溯
 
-[需求与模型矩阵](requirements-traceability.md)记录故事、负责人和模型。下表按验收增量排列，点击用例可看 SRS v1.0 的原始验收条件，点击操作名可看本次评审的接口定义。页面列描述用户操作和服务端职责，实际交付以联调记录为准。
+[需求与模型矩阵](requirements-traceability.md)记录故事、负责人和模型。下表按验收增量排列，点击用例可看 SRS v1.0 的原始验收条件，点击操作名可看本次评审的接口定义。页面列描述用户操作和服务端职责，实际交付以联调记录为准。第七课可从[穿搭推荐](lesson-7-acceptance.md#穿搭推荐)和[跨平台比价](lesson-7-acceptance.md#跨平台比价)反查需求、详细设计和验收条件。
 
 [客户端设计](client-design.md)、[API 契约](api/openapi.yaml)和[服务端设计](server-architecture.md)均已合入。12 月 16 日评审采用 [#78 的 OpenAPI 0.1.0-draft.2](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L1-L11) 和 [#106 的服务端模块划分](https://github.com/MXH814/DressWell/blob/ca440cadb6a42daf138e7bb1a28ec1b37658cfdf/docs/server-architecture.md#L118-L133)，链接固定到当时核对的提交。表中列出契约 `x-uc` 对应的 30 个业务操作。同一行可包含读取、编辑等不同分支。另有 5 个通用身份操作，分别用于注册、登录、续签、退出及读取本人信息，见[会话接口](https://github.com/MXH814/DressWell/blob/98b47fe86730b038717e3a84637a5d0f10ca22a5/docs/api/openapi.yaml?plain=1#L167-L240)。
 
