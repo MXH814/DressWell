@@ -42,6 +42,24 @@ CLIENT_DIR=/path/to/DressWell/client BROWSER_CHANNEL=chrome npm run api:selftest
 
 只需要后端时可直接运行 `npm run api:selftest -- --serve`。默认 API 地址为 `http://127.0.0.1:55230/api/v1`，启用 Deno 时通过 `http://127.0.0.1:55232/api/v1` 访问。以启动时打印的地址为准。Supabase 使用 55220–55222，预览页使用 55231。以上地址限同一台电脑使用。
 
+联调 `v0.2` 候选尺码对照与跨平台比价页面（如 [#96](https://github.com/MXH814/DressWell/pull/96) 的 `DW-101` 通勤短夹克）时，可在启动本地服务时开启隔离模拟快照夹具：
+
+```bash
+PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
+```
+
+该模式仅在非生产环境生效，会自动为临时测试账号灌入旧通勤夹克成衣尺寸与 `DW-101`（`黑色 M` 跨平台有效报价、`黑色 L` 单平台有效报价、`灰色 M` 缺货无有效报价）。若需将商品池采集记录或人工复核后的跨平台同款清单同步至标准目录，可使用 `npm run api:catalog-sync`（`--project-pool` 投影未核实历史快照、`--bundle` 幂等同步已核实规格报价）。
+
+### 核验清单的更新规则
+
+`--bundle` 按报价 ID 更新，清单没有涉及的报价保持原样。整批在同一事务提交，任意一条校验失败会撤销本次款式、规格、报价、券资格和商品池标记的写入。
+
+- 已作废 ID 的报价、作废记录和券资格保持不变，计入 `skippedInvalidQuotes`，重新上架使用新的报价 ID。
+- 对本次写入的有效报价，`eligibleUserIds` 和 `ineligibleUserIds` 一起构成完整资格快照，不做增量追加。任一列表省略等价于该列表为空，同一用户不能同时出现于两边。未列出的用户资格未知。有券且资格未知时，默认排除该报价，用户可选无券模式重算。
+- `requirePoolMatch: true` 要求每条报价给出 `poolRef.platform` 和非空的 `poolRef.externalId`，来源平台必须等于报价平台，且组合键能定位已有记录。关闭严格匹配允许独立核验来源，显式指定来源时仍禁止跨平台关联。
+- 分类沿用 [OpenAPI 的 GarmentCategory](openapi.yaml)，连衣裙用 `dress`，其他品类用 `other`。
+- `--project-pool` 仅登记缺失的款式与规格骨架（新规格尺寸固定为空数组 `[]`），不会覆盖已有款式信息或已有规格的成衣尺寸；只有 `--bundle` 显式传入 `measurements`（按 OpenAPI `Measurement` 校验）才会写入或更新规格尺寸，省略 `measurements` 时保留已有已核实尺寸。
+
 ## 客户端需要处理的结果
 
 | 操作 | 页面行为 |
@@ -79,10 +97,11 @@ CLIENT_DIR=/path/to/DressWell/client BROWSER_CHANNEL=chrome npm run api:selftest
 
 ## 切到共享环境前
 
-完整发布前，在 GitHub Actions 的仓库密钥中设置 `UPSTREAM_API_BASE_URL`，指向 Edge 能访问的 NestJS 服务根地址。地址末尾省略 `/api/v1`，并与网关自身的地址区分。[Edge 网关](../../supabase/functions/api-proxy/index.ts) 会自行拼接路径。
+共享云端默认采用**纯 AIDAP 一键部署模式**（无需额外开通 `veFaaS` / `Serverless APIG` 或设置 `UPSTREAM_API_BASE_URL`）：
 
-- 检出包含 `services/api-server/package.json` 的版本时，发布脚本要求 Linux 构建产物和有效的上游地址。函数创建后仍查不到 ID 会停止发布。
-- 发布结束后，经网关读取 `GET /api/v1/public/examples`，确认能取到带单品的 `everyday-denim`。若健康检查返回 200、公开示例返回 `503 UPSTREAM_API_NOT_BOUND`，先核对上游服务和网关绑定，再验收登录后的接口。
-- 仅包含基础设施的旧检出沿用原健康检查。该路径不会把缺省的上游地址写为空值。
+- [Edge 网关](../../supabase/functions/api-proxy/index.ts)直接承载全部 35 个 OpenAPI 客户端接口与 3 个 `/api/v1/product-pool/*` 维护接口；关键写操作与多表事务通过 [PostgreSQL 事务 RPC](../../infra/aidap/client-api.sql)（仅授予 `service_role`）在数据库单事务内完成 `User FOR UPDATE` 行锁与 `WriteReceipt` 幂等重放。
+- 若后续需要切到已独立部署的 NestJS 上游，只需在 GitHub Actions 仓库密钥中配置 `UPSTREAM_API_BASE_URL`（不含 `/api/v1`，且与网关自身地址区分），`api-proxy` 会自动透明转发客户端接口并继续直连处理 `/api/v1/product-pool/*`，部署脚本默认不会调用 `ve vefaas`；仅当显式设置仓库变量 `DEPLOY_VEFAAS_API=true` 时才同步托管发布 `veFaaS`。
+- 发布结束后，部署门禁必须经统一网关读取 `GET /api/v1/health/ready`、`GET /api/v1/public/examples`（确认返回带单品的 `everyday-denim`）与 `GET /api/v1/product-pool/stats`，任一项不通过即失败退出。
+- `services/api-server` 保留作为同契约本地参考实现与离线 `npm run api:catalog-sync` 工具；CI 会在同一份一次性 PostgreSQL 17 + GoTrue + Storage 环境中，把全套 35 接口契约回归（147 次请求 + 并发比价 + 500 条历史未核实样本排除）同时对 `services/api-server` 和纯 AIDAP Edge `api-proxy` 执行并验证等价。
 
 联调时先在目标环境用专用成员账号检查登录、个人预览、换鞋和私有图片读取。记录接口版本、客户端提交、时间、响应状态、耗时和必要的 `requestId`。另行验证网关对业务接口的转发与数据库迁移状态。

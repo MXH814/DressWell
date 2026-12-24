@@ -9,6 +9,7 @@
     "contract:generate": "openapi-typescript ../../docs/api/openapi.yaml --output src/http/openapi.d.ts",
     "build": "npm run contract:generate && tsc && node copy-resources.mjs",
     "start": "node dist/src/main.js",
+    "catalog:sync": "node dist/src/catalog-sync.js",
     "test:api": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "dependencies": {
