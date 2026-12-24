@@ -245,3 +245,68 @@ test('replaces the previous explanation and clears private conditions after sign
   await expect(page.getByLabel('场合')).toHaveValue('日常');
   await expect(page.getByLabel(/手填条件/)).toHaveValue('');
 });
+
+test('shoe-only responses preserve other gaps until a full outfit is generated', async ({ page }) => {
+  await connect(page, route => result(route));
+  const topGap = { position: 'top', reason: '衣橱中还没有可穿的上装。' };
+  const noShoes = { position: 'shoes', reason: '暂无其他可替换的鞋履，已保留原搭配。' };
+  let calls = 0;
+  await page.route('**/api/v1/outfits/suggestions', route => {
+    const body = route.request().postDataJSON();
+    if (!body.replacePosition) {
+      return body.occasion === '通勤'
+        ? result(route, original.slice(1), [topGap])
+        : result(route, original);
+    }
+    expect(body.slots.map((slot: { position: string }) => slot.position)).toEqual(['bottom', 'shoes']);
+    switch (++calls) {
+      case 1: return result(route, [original[1], alternate]);
+      case 2: return result(route, [original[1], alternate], [noShoes]);
+      case 3: return fail(route, 503, 'SERVICE_UNAVAILABLE');
+      default: return result(route, original.slice(1), [{ ...topGap, reason: '请补充上装。' }]);
+    }
+  });
+  const generate = async (occasion: string) => {
+    await page.getByText('调整条件').click();
+    await page.getByLabel('场合').fill(occasion);
+    await page.getByText('生成搭配').click();
+  };
+  await generate('通勤');
+  const gap = page.getByText(/衣橱中还没有可穿的上装/);
+  const swap = page.getByRole('button', { name: '只换鞋' });
+  const status = page.getByRole('status');
+  await expect(gap).toBeVisible();
+  for (const notice of ['已换上帆布鞋', noShoes.reason, '暂时不可用']) {
+    await swap.click();
+    await expect(status).toContainText(notice);
+    await expect(gap).toBeVisible();
+    await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/灰裤子、帆布鞋/);
+  }
+  await swap.click();
+  await expect(status).toContainText('已换上第一双鞋');
+  await expect(gap).toHaveCount(0);
+  await expect(page.getByText(/请补充上装/)).toHaveCount(1);
+  await generate('日常');
+  await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/白衬衫/);
+  await expect(page.getByText(/请补充上装/)).toHaveCount(0);
+});
+
+for (const code of ['UNAUTHENTICATED', 'TOKEN_EXPIRED']) {
+  test('clears the conditions form before showing login after ' + code, async ({ page }) => {
+    await connect(page, route => result(route));
+    let refreshes = 0;
+    await page.route('**/api/v1/auth/refresh', route => {
+      refreshes++;
+      return fail(route, 401, 'UNAUTHENTICATED');
+    });
+    await page.route('**/api/v1/outfits/suggestions', route => fail(route, 401, code));
+    await page.getByText('调整条件').click();
+    await page.getByLabel('场合').fill('周五面试');
+    await page.getByLabel(/手填条件/).fill('需要步行');
+    await page.getByText('生成搭配').click();
+    await expect(page.getByRole('status')).toContainText('请重新登录');
+    await expect(page.getByLabel('邮箱')).toHaveValue('');
+    await expect(page.getByLabel('密码')).toHaveValue('');
+    expect(refreshes).toBe(code === 'TOKEN_EXPIRED' ? 1 : 0);
+  });
+}

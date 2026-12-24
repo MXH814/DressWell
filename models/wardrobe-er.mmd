@@ -1,0 +1,44 @@
+erDiagram
+    direction TB
+    User ||--o{ Outfit : 保存
+    User ||--o{ WardrobeItem : 拥有
+    User ||--o{ PurchaseCandidate : 收藏
+    Outfit ||--o{ OutfitSlot : 包含
+    Outfit ||--o{ TryOnFeedback : 收集
+    WardrobeItem |o--o{ OutfitSlot : 自有来源
+    PurchaseCandidate |o--o{ OutfitSlot : 候选来源
+    PurchaseCandidate |o--o| WardrobeItem : 留用关联
+    User {
+        text id PK
+        text authUserId UK
+    }
+    Outfit {
+        text id PK
+        text userId FK
+        int version
+    }
+    OutfitSlot {
+        text outfitId PK,FK
+        text position PK
+        text userId FK
+        text itemId FK "与候选二选一"
+        text candidateId FK
+        jsonb snapshot
+    }
+    PurchaseCandidate {
+        text id PK
+        text userId FK
+        text variantId FK "可空"
+        text linkedWardrobeItemId FK
+        text state
+    }
+    WardrobeItem {
+        text id PK
+        text userId FK
+        text wearability
+    }
+    TryOnFeedback {
+        text id PK
+        text outfitId FK
+        int outfitVersion
+    }

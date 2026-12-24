@@ -64,7 +64,11 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
       const requested = generate ?? conditions;
       const current = !login && !generate && shoe ? slots : undefined;
       const result = await withSession(active, setSession, token => suggest(token, requested, current));
-      setOutfit(result);
+      // A shoe swap only recalculates the shoe gap. A full generation replaces all gaps.
+      const retained = current ? missing.filter(gap =>
+        gap.position !== 'shoes' && !result.missing.some(next => next.position === gap.position)
+      ) : [];
+      setOutfit({ ...result, missing: [...retained, ...result.missing] });
       setConditions(requested);
       setEditing(false);
       const next = result.slots.find(s => s.position === 'shoes');
@@ -116,11 +120,11 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
         <h1>{editing ? '搭配条件' : '我的衣橱试搭'}</h1>
         {session && !editing && <button className="text-button" disabled={busy} onClick={() => setManaging(true)}>管理衣物</button>}
       </div>
-      {!session ? <form onSubmit={signIn}>
+      {!session ? <form key="login" onSubmit={signIn}>
         <label>邮箱<input autoComplete="username" type="email" name="email" required /></label>
         <label>密码<input autoComplete="current-password" type="password" name="password" required /></label>
         <button className="swap" disabled={busy}>登录并预览</button>
-      </form> : editing ? <form onSubmit={generate}>
+      </form> : editing ? <form key="conditions" onSubmit={generate}>
         <label>场合<input name="occasion" defaultValue={conditions.occasion} placeholder="例如 通勤" disabled={busy} /></label>
         <label>手填条件（选填）
           <textarea name="conditions" defaultValue={conditions.manualConditions.join('\n')} rows={4}

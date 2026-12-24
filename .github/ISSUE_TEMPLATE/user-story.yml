@@ -1,0 +1,39 @@
+name: 用户故事
+description: 创建用户故事并填写验收信息
+title: '用户故事｜'
+labels: ['story']
+body:
+  - type: markdown
+    attributes:
+      value: 请在右侧设置 Assignees 和 Milestone，提交前隐去个人信息与密钥。
+  - type: textarea
+    id: field-1
+    attributes:
+      label: 需求编号与证据
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: 用户与目标
+      placeholder: 作为……，我想……，以便……。
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: Given 前提
+    validations:
+      required: true
+  - type: textarea
+    id: field-4
+    attributes:
+      label: When 操作
+    validations:
+      required: true
+  - type: textarea
+    id: field-5
+    attributes:
+      label: Then 可观察结果
+    validations:
+      required: true

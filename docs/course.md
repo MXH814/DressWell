@@ -17,10 +17,10 @@
 | --- | --- |
 | 1 | 选题、调研计划、仓库和分支保护。第二课前调研报告经 PR 合并。 |
 | 2 | 用[第二课讲解提纲](lesson-2-research-brief.md)讲干系人、业务目标、痛点证据与典型故事。课程总要求不少于 20 个用例，含至少 2 个非功能需求；按本轮评审补齐性能、安全、可用性（故障恢复），当前为 21 个用例（18＋3）。故事卡附 Given/When/Then、证据、Issue、负责人及里程碑。 |
-| 3 | 第三课教师口头确认 SRS 评审通过，需求基线已通过 [Release v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0) 发布。保留用例图与[需求追溯矩阵](requirements-traceability.md)，调整需求走[需求变更 Issue](https://github.com/MXH814/DressWell/issues/new?template=requirement-change.md)和关联 PR。 |
+| 3 | 第三课教师口头确认 SRS 评审通过，需求基线已通过 [Release v1.0](https://github.com/MXH814/DressWell/releases/tag/v1.0) 发布。保留用例图与[需求追溯矩阵](requirements-traceability.md)，调整需求走[需求变更 Issue](https://github.com/MXH814/DressWell/issues/new?template=requirement-change.yml)和关联 PR。 |
 | 4 | 分析模型草稿与可编辑图源进入 models/，每张图独立 PR。 |
-| 5 | 需求分析规约评审签字，至少 15 个分析类，需求、用例、模型可追溯。 |
-| 6 | 概要设计规约、API 契约与架构决策记录。 |
+| 5 | [需求分析规约与评审记录](requirements-analysis.md#评审与签字记录) · [追溯矩阵 v1](requirements-traceability.md)。21 个用例关联 15 个分析类、状态图和三张顺序图。第五课需求分析规约经教师口头评审通过。 |
+| 6 | [需求与概要设计追溯](design-traceability.md) · [客户端设计](client-design.md) · [API 契约](api/openapi.yaml) · [服务端设计](server-architecture.md) · [架构决策](design/server-decisions.md) · [两端评审](design-traceability.md#人工评审记录)。 |
 | 7 | 详细设计规约评审签字、部署图、至少两轮迭代计划与测试计划。 |
 | 8 | 迭代计划确认、测试用例库初版、Actions 通过、首个可运行版本打 Tag。 |
 

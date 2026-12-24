@@ -147,7 +147,17 @@ DECLARE
     'ProductTagAudit',
     'ProductImageEmbedding',
     'ExternalSnapshot',
-    'FallbackSnapshot'
+    'FallbackSnapshot',
+    'WriteReceipt',
+    'CatalogProduct',
+    'ProductVariant',
+    'PurchaseCandidate',
+    'Outfit',
+    'OutfitSlot',
+    'TryOnFeedback',
+    'PriceQuote',
+    'CouponEligibility',
+    'QuoteStatusChange'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tables LOOP
