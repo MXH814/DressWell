@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { member } from './member';
 
 const item = { itemId: 'coat-1', title: '短夹克', category: 'outerwear', wearability: 'wearable', image: null };
 const success = (route: Route, data: unknown, status = 200) =>
@@ -6,7 +7,7 @@ const success = (route: Route, data: unknown, status = 200) =>
 const fail = (route: Route) => route.fulfill({ status: 503, json: { success: false, data: null, error: { code: 'SERVICE_UNAVAILABLE' } } });
 
 async function enter(page: Page) {
-  await page.route('**/api/v1/auth/login', route => success(route, { accessToken: 'demo', refreshToken: 'refresh' }));
+  await page.route('**/api/v1/auth/login', route => success(route, member('demo', 'refresh')));
   await page.route('**/api/v1/outfits/suggestions', route => success(route, { slots: [], missing: [], reasons: [] }));
   await page.goto('/');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
@@ -16,6 +17,32 @@ async function enter(page: Page) {
   await page.getByText('登录并预览').click();
   await page.getByText('管理衣物').click();
 }
+
+test('retries an expired create with the same body and idempotency key', async ({ page }) => {
+  const writes: { body: string | null; key: string; authorization: string }[] = [];
+  await page.route('**/api/v1/auth/refresh', route => success(route, member('new', 'rotated')));
+  await page.route('**/api/v1/wardrobe/items**', route => {
+    const req = route.request();
+    if (req.method() === 'GET') return success(route, { items: [], total: 0 });
+    const headers = req.headers();
+    writes.push({ body: req.postData(), key: headers['idempotency-key'], authorization: headers.authorization });
+    if (writes.length === 1) return route.fulfill({
+      status: 401, json: { success: false, error: { code: 'TOKEN_EXPIRED' } },
+    });
+    return success(route, item, 201);
+  });
+  await enter(page);
+  await page.getByText('＋ 登记衣物').click();
+  await page.getByLabel('名称').fill(item.title);
+  await page.getByLabel('类别').selectOption(item.category);
+  await page.getByText('保存衣物').click();
+  await expect(page.getByRole('status')).toContainText('已保存');
+  expect(writes).toHaveLength(2);
+  expect(writes[0].key).toBeTruthy();
+  expect(writes[0].body).toContain(item.title);
+  expect(writes[0].authorization).toBe('Bearer demo');
+  expect(writes[1]).toEqual({ ...writes[0], authorization: 'Bearer new' });
+});
 
 test('registers with a photo, retries safely and edits the category', async ({ page }) => {
   let writes = 0;

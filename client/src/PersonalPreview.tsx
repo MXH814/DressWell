@@ -3,15 +3,7 @@ import { DisplayForm } from './Mannequin';
 import { ApiError, startSession, suggest, withSession } from './previewApi';
 import type { Conditions, Session, Slot, Suggestion } from './previewApi';
 import { Wardrobe } from './Wardrobe';
-
-const labels: Record<string, string> = {
-  top: '上装', bottom: '下装', outerwear: '外套', dress: '连衣裙', accessory: '配饰', shoes: '鞋履',
-};
-
-const layerBoxes: Record<string, [number, number, number, number]> = {
-  shoes: [53, 310, 105, 34], bottom: [64, 156, 83, 165], top: [41, 37, 128, 137],
-  dress: [46, 40, 118, 219], outerwear: [38, 38, 134, 148], accessory: [135, 155, 50, 60],
-};
+import { labels, layerBoxes } from './outfitLayers';
 
 function OutfitForm({ slots }: { slots: Slot[] }) {
   return <DisplayForm label={'无脸人台，' + slots.map(s => s.snapshot.title).join('、')}>
