@@ -6,14 +6,24 @@ import { insertProduct, quoteFactory } from './pricing.mjs';
 
 requireLocalStack();
 delete process.env.PRICE_EVIDENCE_MODE;
-const { createApp } = await import('../dist/src/app.js');
+const externalBase = process.env.DRESSWELL_TEST_API_BASE_URL?.replace(/\/+$/, '');
 const { Db } = await import('../dist/src/db.js');
 
 test('default price evidence rejects historical offers and hides simulated rows', async t => {
-  const app = await createApp();
-  t.after(() => app.close());
-  await app.listen(0, '127.0.0.1');
-  const db = app.get(Db);
+  let db;
+  let base;
+  if (externalBase) {
+    db = new Db();
+    t.after(() => db.$disconnect());
+    base = externalBase;
+  } else {
+    const { createApp } = await import('../dist/src/app.js');
+    const app = await createApp();
+    t.after(() => app.close());
+    await app.listen(0, '127.0.0.1');
+    db = app.get(Db);
+    base = await app.getUrl() + '/api/v1';
+  }
   const product = await insertProduct(db);
   const make = quoteFactory(product);
   const { items } = JSON.parse(readFileSync(new URL('../../../data/products.sample.json', import.meta.url)));
@@ -30,7 +40,7 @@ test('default price evidence rejects historical offers and hides simulated rows'
     });
   });
   await db.priceQuote.createMany({ data: [...history, make('simulated')] });
-  const { member } = testClient(await app.getUrl() + '/api/v1');
+  const { member } = testClient(base);
   const owner = await member();
   const started = performance.now();
   const data = await owner.call('comparePrices', { body: { variantId: product.variantId } });

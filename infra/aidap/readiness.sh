@@ -71,6 +71,17 @@ if not valid:
 '
 }
 
+# Separate gateway forwarding target (`UPSTREAM_API_BASE_URL`) from managed veFaaS publishing
+# (`DEPLOY_VEFAAS_API=true`). Pure AIDAP Edge and external pre-hosted upstream URLs both skip veFaaS.
+aidap_should_deploy_vefaas() {
+  local deploy_mode="$1"
+  local upstream_url="${2:-}"
+  local deploy_vefaas="${3:-false}"
+  local os_name="${4:-$(uname -s)}"
+  local bundle_path="${5:-}"
+  [[ "$deploy_mode" == full && "$deploy_vefaas" == "true" && -n "$upstream_url" && "$os_name" == Linux && -f "$bundle_path" ]]
+}
+
 aidap_verify_endpoints() {
   local base_url="$1" edge_url api_url edge_code api_code
   edge_url="$base_url/functions/v1/aidap-health"
