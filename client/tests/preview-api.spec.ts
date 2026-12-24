@@ -1,3 +1,4 @@
+import { member } from './member';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Slot } from '../src/previewApi';
 
@@ -27,7 +28,7 @@ async function connect(page: Page, swap: (route: Route) => Promise<void>, initia
     if (route.request().url().endsWith('?signature=expired')) return route.fulfill({ status: 403, body: '' });
     return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="gray"/></svg>' });
   });
-  await page.route('**/api/v1/auth/login', route => ok(route, { accessToken: 'test-access', refreshToken: 'test-refresh' }));
+  await page.route('**/api/v1/auth/login', route => ok(route, member('test-access', 'test-refresh')));
   await page.route('**/api/v1/outfits/suggestions', async route => {
     const req = route.request();
     expect(req.method()).toBe('POST');
@@ -45,6 +46,51 @@ async function connect(page: Page, swap: (route: Route) => Promise<void>, initia
   await page.getByRole('button', { name: '登录并预览' }).click();
   await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/第一双鞋/);
 }
+
+test('requires confirmation and a member account before requesting private data', async ({ page }) => {
+  const active = member('access', 'refresh');
+  const replies = [
+    { ...active, confirmationRequired: true, accessToken: null, refreshToken: null, expiresIn: null },
+    { ...active, user: { ...active.user, role: 'quote_maintainer' } },
+    active,
+  ];
+  let previews = 0;
+  await page.route('**/api/v1/auth/login', route => ok(route, replies.shift()));
+  await page.route('**/api/v1/outfits/suggestions', route => {
+    previews++;
+    return result(route, []);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '我的鞋柜' }).click();
+  await page.getByRole('button', { name: '连接个人衣橱' }).click();
+  await page.getByLabel('邮箱').fill('member@example.test');
+  await page.getByLabel('密码').fill('test-only');
+  const signIn = page.getByRole('button', { name: '登录并预览' });
+  for (const message of ['邮箱确认', '成员账号']) {
+    await signIn.click();
+    await expect(page.getByRole('status')).toContainText(message);
+    await expect(page.getByText('管理衣物')).toHaveCount(0);
+    expect(previews).toBe(0);
+  }
+  await signIn.click();
+  await expect(page.getByText('管理衣物')).toBeEnabled();
+  expect(previews).toBe(1);
+});
+
+test('a different member on refresh clears the outfit without retrying the swap', async ({ page }) => {
+  let swaps = 0;
+  await page.route('**/api/v1/auth/refresh', route => ok(route, member('other', 'other-refresh', 'member-2')));
+  await connect(page, route => {
+    swaps++;
+    return fail(route, 401, 'TOKEN_EXPIRED');
+  });
+  await page.getByRole('button', { name: '只换鞋' }).click();
+  await expect(page.getByRole('status')).toContainText('重新登录');
+  await expect(page.getByLabel('邮箱')).toBeVisible();
+  await expect(page.locator('[data-slot] image')).toHaveCount(0);
+  await expect(page.getByText('第一双鞋')).toHaveCount(0);
+  expect(swaps).toBe(1);
+});
 
 test('replaces only shoes using the full current draft, including on the next swap', async ({ page }) => {
   let count = 0;
@@ -141,7 +187,7 @@ test('renews an expired session and retries the same preview once', async ({ pag
   let attempts = 0;
   await page.route('**/api/v1/auth/refresh', route => {
     expect(route.request().postDataJSON()).toEqual({ refreshToken: 'test-refresh' });
-    return ok(route, { accessToken: 'test-new', refreshToken: 'test-rotated' });
+    return ok(route, member('test-new', 'test-rotated'));
   });
   await connect(page, route => {
     if (++attempts === 1) return fail(route, 401, 'TOKEN_EXPIRED');

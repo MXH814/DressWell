@@ -1,4 +1,4 @@
-export type Session = { accessToken: string; refreshToken: string };
+export type Session = { userId: string; accessToken: string; refreshToken: string };
 type Source = { type: 'wardrobe'; itemId: string } | { type: 'candidate'; candidateId: string };
 export type Slot = {
   position: string;
@@ -11,8 +11,15 @@ export type Slot = {
 type Suggestion = { slots: Slot[]; missing: { position: string; reason: string }[] };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public details?: { assetId?: string }) {
+  status: number;
+  code: string;
+  details?: { assetId?: string };
+
+  constructor(status: number, code: string, message: string, details?: { assetId?: string }) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
@@ -40,9 +47,14 @@ export async function request(path: string, body: unknown, token?: string, metho
 
 export async function startSession(credentials: { email: string; password: string } | { refreshToken: string }): Promise<Session> {
   const result = await request('auth/' + ('email' in credentials ? 'login' : 'refresh'), credentials);
-  if (typeof result.accessToken !== 'string' || !result.accessToken ||
-      typeof result.refreshToken !== 'string' || !result.refreshToken) throw new Error('登录信息无效，请重新登录。');
-  return { accessToken: result.accessToken, refreshToken: result.refreshToken };
+  const { user, confirmationRequired, tokenType, expiresIn, accessToken, refreshToken } = result;
+  if (confirmationRequired === true) throw new Error('请先完成邮箱确认，再登录。');
+  if (user?.role !== 'member') throw new Error('请使用成员账号登录个人衣橱。');
+  if (confirmationRequired !== false || tokenType !== 'Bearer' || !Number.isInteger(expiresIn) || expiresIn < 1 ||
+      typeof user.userId !== 'string' || !user.userId.trim() ||
+      typeof accessToken !== 'string' || !accessToken.trim() ||
+      typeof refreshToken !== 'string' || !refreshToken.trim()) throw new Error('登录信息无效，请重新登录。');
+  return { userId: user.userId, accessToken, refreshToken };
 }
 
 function validImage(image: Slot['image']) {
@@ -104,19 +116,30 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
   return { slots, missing: data.missing };
 }
 
+// Keep the result for late 401s from this token pair. A new login or rotation has its own key.
+const renewals = new WeakMap<Session, Promise<Session>>();
+
+async function renew(session: Session, onRefresh: (next: Session) => void) {
+  const next = await startSession({ refreshToken: session.refreshToken });
+  if (next.userId !== session.userId) throw new Error('成员已变更。');
+  onRefresh(next);
+  return next;
+}
+
 export async function withSession<T>(session: Session, onRefresh: (next: Session) => void,
   action: (accessToken: string) => Promise<T>): Promise<T> {
   try {
     return await action(session.accessToken);
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401 || error.code !== 'TOKEN_EXPIRED') throw error;
-    let next: Session;
-    try {
-      next = await startSession({ refreshToken: session.refreshToken });
-    } catch {
-      throw new ApiError(401, 'UNAUTHENTICATED', '会话已结束，请重新登录。');
+    let renewal = renewals.get(session);
+    if (!renewal) {
+      renewal = renew(session, onRefresh).catch(() => {
+        throw new ApiError(401, 'UNAUTHENTICATED', '会话已结束，请重新登录。');
+      });
+      renewals.set(session, renewal);
     }
-    onRefresh(next);
+    const next = await renewal;
     return action(next.accessToken);
   }
 }
