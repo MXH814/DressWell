@@ -9,6 +9,7 @@ export type Item = {
   itemId: string;
   title: string;
   category: Category;
+  sceneTags?: string[];
   wearability: 'wearable' | 'unavailable' | 'returned';
   image: { signedUrl: string | null } | null;
 };
@@ -16,6 +17,7 @@ type Page = { items: Item[]; total: number };
 export type Draft = {
   title: string;
   category: Category;
+  sceneTags?: string[];
   photo?: File;
   uploadKey: string;
   createKey: string;
@@ -25,6 +27,8 @@ export type Draft = {
 function validItem(item: Item) {
   return typeof item?.itemId === 'string' && item.itemId.length > 0 &&
     typeof item.title === 'string' && Object.hasOwn(categories, item.category) &&
+    (item.sceneTags === undefined || (Array.isArray(item.sceneTags) &&
+      item.sceneTags.every(tag => typeof tag === 'string'))) &&
     ['wearable', 'unavailable', 'returned'].includes(item.wearability);
 }
 
@@ -71,6 +75,7 @@ export async function saveItem(token: string, draft: Draft, existing?: Item): Pr
     ...(!existing || existing.category !== draft.category ? { category: draft.category } : {}),
     ...(title && title !== existing?.title && { title }),
     ...(draft.assetId && { primaryAssetId: draft.assetId }),
+    ...(draft.sceneTags !== undefined && { sceneTags: draft.sceneTags }),
   };
   if (existing) return updateItem(token, existing.itemId, body);
   const saved = await request('wardrobe/items', body, token, 'POST', draft.createKey);
