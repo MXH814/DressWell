@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { apiUrl } from './previewApi';
 import { DisplayForm } from './Mannequin';
 import { layerBoxes } from './outfitLayers';
 import './public-examples.css';
@@ -46,7 +47,7 @@ export function PublicExamples({ onBack }: { onBack: () => void }) {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch('/api/v1/public/examples', {
+        const response = await fetch(apiUrl('public/examples'), {
           credentials: 'omit', redirect: 'error',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
         });
