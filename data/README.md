@@ -2,6 +2,8 @@
 
 分品类整理前，请先查阅[商品池分类与数据质量规则](product-quality.md)，核对来源去重、品类映射和比价条件。可用 [统计脚本](profile_products.py) 在本地复核样本与全量快照。
 
+上衣与外套的筛查结果、错标样例和复跑步骤见[核验记录](upper-report.md)，处理脚本见 [clean_upper.py](clean_upper.py)。
+
 ## 开发样本
 
 `products.sample.json` 保留全量文件顶层的 `batchSource` 和 `items`，覆盖苏宁、淘宝、天猫、唯品会、闲鱼，每个平台 100 条，共 500 条。按原文件顺序遍历 `items`，平台配额未满且 `externalId` 未在已选样本中出现时保留记录，达到总量后停止；不随机抽样、不改写记录字段。本次跳过了 4 条 ID 重复的候选记录。

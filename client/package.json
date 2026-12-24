@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/outfit.test.ts tests/prices.test.ts",
+    "test": "node --test tests/outfit.test.ts tests/prices.test.ts tests/session.test.ts",
     "test:ui": "playwright test"
   },
   "dependencies": {

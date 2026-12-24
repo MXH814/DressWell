@@ -3,6 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
+// Keep the locked SVG layers on the same raster path before and after the shoe repaint.
+test.use({ launchOptions: { args: ['--disable-gpu-rasterization'] } });
+
 test.beforeEach(async ({page}) => { await page.goto('/'); });
 
 async function captureOutfit(page: Page, name: string) {
