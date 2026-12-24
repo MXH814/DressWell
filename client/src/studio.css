@@ -60,7 +60,14 @@ dialog::backdrop { background: #302e2755; }
 .garments li div { flex: 1; overflow-wrap: anywhere; }
 .garments strong { display: block; }
 .personal :disabled { opacity: .6; }
-.personal.connected { display: grid; grid-template-rows: auto minmax(90px, 1fr) auto auto auto; gap: 5px; }
-.connected .garments { margin: 0; max-height: 115px; overflow: auto; }
+.personal.connected { display: grid; grid-template-rows: auto auto minmax(90px, 1fr) auto auto auto; gap: 5px; }
+.personal textarea { width: 100%; padding: 9px; border: 1px solid #cbc9c0; border-radius: 4px; font: inherit; resize: vertical; }
+.conditions { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 40px; padding: 0 12px; border-radius: 4px; background: #efeee8; font-size: 13px; }
+.conditions span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.conditions strong { color: #713f4b; font-weight: 550; }
+.suggestion { overflow: auto; overflow-wrap: anywhere; max-height: min(29dvh, 190px); }
+.suggestion p { margin: 5px 0; font-size: 13px; }
+.suggestion .gap { color: #713f4b; }
+.connected .garments { margin: 0; }
 .connected .garments li { min-height: 30px; font-size: 13px; }
 .connected .garments strong { display: inline; margin-left: 8px; }
