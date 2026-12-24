@@ -87,17 +87,17 @@
 
 **[下一步 · 架构选型](#03-架构选型)**　·　[返回导航](#汇报导航)
 
-**系统目标架构**　沿绿色路径看一次查价。
+**系统架构（统一实际部署与备选方案）**　沿绿色路径看一次查价。当前线上默认由 **AIDAP Edge `api-proxy` + PostgreSQL 事务 RPC** 原生承载全部 35 个 OpenAPI 接口；独立 NestJS 服务（`services/api-server`）作为同契约参考实现与未来重计算阶段的可切换上游保留（详见 [ADR 0001](adr/0001-modular-monolith-and-aidap-edge-deployment.md)）。
 
 ```mermaid
 flowchart LR
-    U["手机 / Web"] --> G["AIDAP 网关"]
-    G --> V["身份、权限与参数校验"]
-    subgraph A["NestJS 业务 API"]
+    U["手机 / Web"] --> G["AIDAP 网关 (/api/v1)"]
+    G --> V["身份、权限与契约校验"]
+    subgraph A["线上默认：AIDAP Edge api-proxy + PG 事务 RPC（备选上游：独立 NestJS）"]
         V --> P["目录与报价"]
         V --> W["衣橱、候选与搭配"]
-        V -.-> C["顾问与搜款"]
-        P --> R["Prisma 数据访问"]
+        V -.-> C["顾问与搜款（规划）"]
+        P --> R["PG STABLE / VOLATILE RPC（参考：Prisma）"]
         W --> R
         C -.-> P
     end
@@ -106,22 +106,22 @@ flowchart LR
     W -->|签发地址| S["私有图片存储"]
     U -->|签名读写| S
     C -.-> M["模型与检索索引"]
-    T["批处理 · 商品导入与索引更新"] -.-> D
+    T["离线批处理 · catalog:sync 与索引更新"] -.-> D
     T -.-> M
     classDef focus fill:#d4f4e5,stroke:#087562,stroke-width:2px
     class U,G,V,P,R,D focus
     linkStyle 0,1,2,5,9 stroke:#087562,stroke-width:3px
 ```
 
-| 界面层 | 业务层 | 数据访问层 |
+| 界面层 | 业务层（Edge 原生 / NestJS 参考） | 数据访问层 |
 | --- | --- | --- |
-| 选规格、切换用券条件、展示排名 | 接口校验身份与参数，目录核对规格，报价模块算价和排序 | Prisma 在可重复读事务中读取报价和本人券资格 |
+| 选规格、切换用券条件、展示排名 | 校验身份与 OpenAPI 参数，目录核对规格，报价模块算价和排序 | 线上走 PG `STABLE` 单快照 RPC（参考实现用 Prisma 可重复读事务）读取报价与本人券资格 |
 
 **接口边界**　用户在界面选规格，客户端通过 OpenAPI 约定的接口查价，业务模块内部调用算价函数。认证交给 Supabase Auth，图片凭签名地址存取。
 
-**虚线**　规划中的顾问、检索与批处理。查询已采集的报价无需等待模型推理。
+**虚线**　规划中的顾问、检索与离线批处理。查询已采集的报价无需等待模型推理。
 
-[完整模块协作图](server-architecture.md) · [部署边界与外部依赖](design/server-decisions.md?plain=1#L5-L28) · [报价读取事务](../services/api-server/src/pricing/prices.controller.ts#L25-L40)
+[完整模块与部署图](server-architecture.md) · [ADR 0001（运行架构选型）](adr/0001-modular-monolith-and-aidap-edge-deployment.md) · [跨平台比价详细设计](design/detailed-pricing.md) · [报价读取实现（Edge RPC）](../infra/aidap/client-api.sql#L582-L618) · [参考实现（NestJS）](../services/api-server/src/pricing/prices.controller.ts#L25-L40)
 
 **[下一步 · 架构选型](#03-架构选型)**　·　[返回导航](#汇报导航)
 
@@ -131,19 +131,19 @@ flowchart LR
 
 **[下一步 · 业务关系](#04-业务关系)**　·　[返回导航](#汇报导航)
 
-### ADR 01　五个人维护一个仓库，业务模块怎么部署？
+### ADR 0001　五个人维护一个仓库，业务模块怎么部署？
 
 | 决策 | 依据与代价 |
 | --- | --- |
-| **选了什么** | 分层的模块化单体。在线业务 API 整体发布，耗时的批量处理计划独立运行。 |
-| **为什么** | 规格、报价和个人券资格需要一起核对。进程内调用便于联调，一次数据库事务能读到一致的数据。 |
-| **放弃了什么** | 暂不拆微服务，接受业务模块一起发布、不能各自扩容的代价。也不让单个网关函数兼做批处理，避免与在线请求共用超时和重试策略。 |
+| **选了什么** | 统一模块化业务边界；`v0.1–v0.3` 线上默认由 **AIDAP Edge `api-proxy` + PostgreSQL 事务 RPC** 原生承载，独立 NestJS 模块化单体（`services/api-server`）保留为同契约参考实现、离线 `catalog:sync` 工具及重计算阶段可切换上游。 |
+| **为什么** | 规格、报价和个人券资格需要在同一读快照内核对。AIDAP 复用已有网关和数据库。离线批处理独立执行，`UPSTREAM_API_BASE_URL` 仅切换客户端业务，商品池三个路由仍由 Edge 处理。 |
+| **放弃了什么** | 暂不拆微服务，也不在 `v0.1–v0.3` 引入额外的 `veFaaS + Serverless APIG` 常驻网关层；严禁将离线批量导库、批量向量计算塞进在线 Edge 函数。 |
 
 **高内聚、低耦合**　优惠核验、算价和排序集中在报价模块。调用方只依赖约定的输入输出。如果检索持续拖慢查价，可沿接口拆出检索服务。
 
 **信息隐藏与 AI**　模块边界也限定上下文。改券规则只需接口、计算函数和脱敏样例，提示词无需包含数据库连接、凭证或用户照片。
 
-[ADR 01 原文](design/server-decisions.md) · [内部接口定义](design/internal-interfaces.md) · [架构评审 #106](https://github.com/MXH814/DressWell/pull/106)
+[ADR 0001 原文](adr/0001-modular-monolith-and-aidap-edge-deployment.md) · [ADR 索引](adr/README.md) · [内部接口定义](design/internal-interfaces.md) · [架构评审 #106](https://github.com/MXH814/DressWell/pull/106)
 
 ---
 

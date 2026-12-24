@@ -1,8 +1,8 @@
 # 服务端内部接口与异常处理
 
-[概要设计](../server-architecture.md) · [数据库 ER 图与约束](database-design.md) · [客户端 OpenAPI](../api/openapi.yaml) · [复核用例](#review)
+[概要设计](../server-architecture.md) · [穿搭推荐详细设计](detailed-styling.md) · [跨平台比价详细设计](detailed-pricing.md) · [ADR 目录](../adr/README.md) · [数据库 ER 图与约束](database-design.md) · [客户端 OpenAPI](../api/openapi.yaml) · [复核用例](#review)
 
-客户端只依赖 OpenAPI。下面说明一次请求进入服务端后，哪个模块负责查数据，哪个模块允许改状态，失败时调用方还能保留什么。前两节对照 [#108 服务端代码](https://github.com/MXH814/DressWell/tree/4d35a07f8dec0e5824335854b96bf37a992e97a7/services/api-server/src)。第三节的顾问和搜款属于设计提案，不增加公开路由。
+客户端只依赖 OpenAPI。下面说明一次请求进入服务端后，哪个模块负责查数据，哪个模块允许改状态，失败时调用方还能保留什么。前两节对照线上默认运行的 AIDAP Edge 原生实现（[`supabase/functions/api-proxy/`](../../supabase/functions/api-proxy/index.ts) + [`infra/aidap/client-api.sql`](../../infra/aidap/client-api.sql)）及同契约 NestJS 参考实现（[#108 服务端代码](https://github.com/MXH814/DressWell/tree/4d35a07f8dec0e5824335854b96bf37a992e97a7/services/api-server/src)）。第三节的顾问和搜款属于设计提案，不增加公开路由。
 
 ## 1　身份、图片与读操作
 
@@ -30,7 +30,7 @@
 | 位置编辑 → 穿搭 | `outfitId, position, version`，新来源或锁定标志 | 重新核实来源并返回版本递增后的整套详情 | 旧版本报 `409 OUTFIT_VERSION_CONFLICT`，重读后让用户决定。锁定位置未解锁时禁止替换。 |
 | 收货 → 候选与衣橱 | `candidateId, key`，`ownedCandidate` 校验本人且 `pending_delivery` | 创建一件衣物，复用图片和规格，候选改 `kept` 并保存关联，返回 `{candidate,wardrobeItem}` | 新键再次留用报 `409 CANDIDATE_STATE_CONFLICT`。明确失败后仍待收，保留原搭配。 |
 | 退货 → 候选与衣橱 | `candidateId, key`，本人待收或已留用 | 待收仅把候选改为 `returned`，返回衣物为空。已留用同步改衣物可穿性，返回双方结果 | 任一步明确失败都回滚。已留用时保留原关联与原可穿性。结果未知时只用原键重试。 |
-| 报价维护 → 报价与历史 | 维护员、`quoteId, reason, key` | 仅从 `active` 改到 `invalid`，同时写一条变更，返回报价及历史 | 同一报价已失效则读取既有历史。普通成员无权限。写历史失败时状态变更也回滚。 |
+| [报价维护](detailed-pricing.md) → 报价与历史 | `quote_maintainer` 查询和作废均需 `quoteId`。作废还需 UUID 格式的 `Idempotency-Key` 和 `{"status":"invalid","reason":"店铺已撤回该报价"}`，原因 1–300 字符 | 两者均返回 `QuoteMaintenance`（`quote`、`history`）。仅 `active → invalid` 时新增一条变更 | 已失效则读取原历史。普通成员无权限。写历史失败时状态变更也回滚。 |
 
 ## 3　顾问模块如何调用现有能力
 

@@ -1,6 +1,6 @@
 # DressWell 服务端概要设计
 
-**2026-12-16 · 第六课**　[数据库 ER 图与第三范式](design/database-design.md) · [内部接口与异常处理](design/internal-interfaces.md) · [AI 穿搭、搜款与比价详解](design/styling-search-pricing.md) · [部署决策与迁移计划](design/server-decisions.md) · [需求追溯](requirements-traceability.md)
+**2026-12-23 · 第六课概要设计 & 第七课部署口径统一**　[核心构件详细设计：穿搭推荐](design/detailed-styling.md) · [跨平台比价](design/detailed-pricing.md) · [ADR 目录](adr/README.md) · [数据库 ER 图与第三范式](design/database-design.md) · [内部接口与异常处理](design/internal-interfaces.md) · [AI 穿搭、搜款与比价详解](design/styling-search-pricing.md) · [部署与迁移总览](design/server-decisions.md) · [需求追溯](requirements-traceability.md)
 
 > “明天要走很多路，保留这条牛仔裤，换双适合下雨穿的鞋。家里没有就找一双，300 元以内。”
 
@@ -8,39 +8,56 @@
 
 这里有三种各自独立的判断。**穿搭决定怎样组合，搜款决定哪些商品值得看，比价决定哪些报价可以一起算。** 商品目录负责确认款式和规格，个人衣橱负责确认用户实际拥有什么。模型可以提出建议，每个结论都能回到对应的数据。
 
-## 1　服务边界
+## 1　服务边界与实际部署架构
 
-建议先部署一个 TypeScript / NestJS 业务 API 和一个同仓的后台任务进程。API 内的模块用函数调用协作，共用 AIDAP PostgreSQL。批量处理商品图、构建索引和更新报价独立调度。手机换鞋、打开历史搭配和查已采集报价都能在模型停用时继续使用。
+业务模块按统一 OpenAPI 契约（35 个客户端操作 + 3 个商品池维护路由）清晰分层，共享 AIDAP PostgreSQL、Supabase Auth 与私有对象存储。在运行形态上明确区分**线上实际落地方案**与**重计算备选方案**（详见 [ADR 0001](adr/0001-modular-monolith-and-aidap-edge-deployment.md)）：
+
+- **实际线上部署方案（默认，纯 AIDAP Edge 原生）**：由 AIDAP 统一网关与自定义路由 `/api/v1` 直接进入 Deno Edge Function [`supabase/functions/api-proxy/`](../supabase/functions/api-proxy/index.ts)，原生执行全部 35 个客户端操作及商品池导入，通过 PostgreSQL 事务 RPC [`infra/aidap/client-api.sql`](../infra/aidap/client-api.sql)（`STABLE dresswell_api_read` 单快照只读、`VOLATILE dresswell_api_call` 账号行锁 + 幂等回执）保证一致性，共享 5 分钟空闲自动休眠。
+- **备选上游与离线任务**。[NestJS 服务](../services/api-server/) 保留为本地联调基线与离线目录同步入口。独立上游就绪后，`UPSTREAM_API_BASE_URL` 可切换客户端业务请求。商品池的统计、导入和批次查询始终留在 Edge，见[路由对照表](adr/0003-single-identity-routing-and-gradual-migration.md)。[两端对照测试](../services/api-server/test/edge-parity.test.mjs)覆盖零元券、输入边界与读快照一致性。
 
 ```mermaid
 flowchart TB
-    U["移动端与 Web"] --> G["同源 /api/v1"]
-    G --> H
-    subgraph A["DressWell API · 一个部署单元"]
-        H["身份、权限与请求校验"]
-        H --> O["顾问会话 · 理解意图与组织结果"]
-        H --> F["明确操作 · 换鞋、查款、查价、保存"]
-        O --> S["穿搭 · 组合与替换"]
-        O --> D["搜款 · 召回与排序"]
-        O --> P["比价 · 核验与计算"]
-        O --> C
-        F --> S
-        F --> D
-        F --> C["目录 · 款式、色码与尺寸"]
-        F --> P
-        F --> W["个人物品 · 衣橱、候选与收货"]
-        S --> W
-        S --> C
-        D --> C
-        P --> C
-    end
-    O -.-> M["模型适配器 · 语言、视觉与向量"]
-    S -.-> M
-    D -.-> M
-    D --> I["商品检索索引"]
+    U["移动端与 Web（IGA Pages / 本地代理）"] -->|同源或 CORS /api/v1| G["AIDAP 统一网关与自定义路由"]
+    U -->|签名直传与读取| Storage["私有 Storage（用户私图 / 目录素材）"]
+    G --> E["实际线上方案：AIDAP Edge api-proxy（Deno 原生承载 35 接口 + 商品池）"]
+    E --> Auth["Supabase Auth"]
+    E --> Storage
+    E --> RPC["PostgreSQL 事务 RPC（dresswell_api_read STABLE / dresswell_api_call VOLATILE）"]
+    RPC --> DB[("AIDAP PostgreSQL（37 表 RLS + 商品池 + 业务事实）")]
+    E -->|商品池三个路由始终本地处理| Pool["Edge handlePool"]
+    Pool --> DB
+    E -.->|仅业务请求配置 UPSTREAM_API_BASE_URL 后转发| API["备选方案：独立 NestJS API（services/api-server 模块化单体）"]
+    API -.-> DB
+    API -.-> Auth
+    API -.-> Storage
+    Batch["离线批处理：catalog:sync / 规划中的索引与模型任务"] -.-> DB
+    Batch -.-> Model["模型与检索索引（规划扩展）"]
 ```
 
-实线表示在线模块依赖，虚线表示按需推理。后台进程复用目录和报价的写入逻辑。部署关系见[决策记录](design/server-decisions.md)。明确操作可以跳过顾问会话，用户点一次换鞋无需先请求大模型判断意图。
+### 逻辑业务模块划分（Edge 领域层与 NestJS 参考实现共用同一契约边界）
+
+```mermaid
+flowchart TB
+    H["身份、权限与 OpenAPI 契约校验"] --> F["已落地在线操作：换鞋、衣橱、候选、查款、比价、收货、维护"]
+    H -.-> O["规划扩展：顾问会话（理解意图与组织多轮结果）"]
+    F --> S["穿搭（detailed-styling）"]
+    F --> C["目录与尺寸（catalog）"]
+    F --> P["跨平台比价（detailed-pricing）"]
+    F --> W["个人物品（衣橱、候选、留用与退货）"]
+    S --> W
+    S --> C
+    P --> C
+    O -.-> S
+    O -.-> D["规划扩展：搜款与向量索引（discovery）"]
+    O -.-> P
+    O -.-> C
+    D -.-> C
+    O -.-> M["模型适配器（按需推理）"]
+    S -.-> M
+    D -.-> M
+```
+
+实线表示默认请求路径，虚线表示可选上游或规划中的顾问、搜款及批处理扩展。图中连接表示设计关系，具体版本的托管页面与共享网关联调结果见[部署记录](design/server-decisions.md)。明确操作（如换鞋、查价、打开历史搭配）不依赖大模型，在模型停用时仍可完整使用。详细决策见 [ADR 目录](adr/README.md) 与[部署与迁移总览](design/server-decisions.md)。
 
 | 模块 | 可以决定和写入的内容 | 向其他模块提供什么 |
 | --- | --- | --- |
