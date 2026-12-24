@@ -290,3 +290,23 @@ test('shoe-only responses preserve other gaps until a full outfit is generated',
   await expect(page.getByRole('img', { name: /无脸人台/ })).toHaveAccessibleName(/白衬衫/);
   await expect(page.getByText(/请补充上装/)).toHaveCount(0);
 });
+
+for (const code of ['UNAUTHENTICATED', 'TOKEN_EXPIRED']) {
+  test('clears the conditions form before showing login after ' + code, async ({ page }) => {
+    await connect(page, route => result(route));
+    let refreshes = 0;
+    await page.route('**/api/v1/auth/refresh', route => {
+      refreshes++;
+      return fail(route, 401, 'UNAUTHENTICATED');
+    });
+    await page.route('**/api/v1/outfits/suggestions', route => fail(route, 401, code));
+    await page.getByText('调整条件').click();
+    await page.getByLabel('场合').fill('周五面试');
+    await page.getByLabel(/手填条件/).fill('需要步行');
+    await page.getByText('生成搭配').click();
+    await expect(page.getByRole('status')).toContainText('请重新登录');
+    await expect(page.getByLabel('邮箱')).toHaveValue('');
+    await expect(page.getByLabel('密码')).toHaveValue('');
+    expect(refreshes).toBe(code === 'TOKEN_EXPIRED' ? 1 : 0);
+  });
+}
