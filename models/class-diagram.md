@@ -1,6 +1,6 @@
 # 穿好第 4 课分析类图
 
-课堂互查稿。依据[软件需求规格说明书](../docs/requirements-srs.md)和[需求追溯矩阵 v1](../docs/requirements-traceability.md)。图中的类、关系和状态用于说明业务规则，数据库映射见文末。[下载 Mermaid 图源](class-diagram.mmd)。
+课堂互查稿。依据[软件需求规格说明书](../docs/requirements-srs.md)和[需求追溯矩阵 v1.0](../docs/requirements-traceability.md)。图中的类、关系和状态用于说明业务规则，数据库映射见文末。[下载 Mermaid 图源](class-diagram.mmd)。
 
 ```mermaid
 classDiagram
