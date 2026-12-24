@@ -16,8 +16,31 @@ export class ApiError extends Error {
   }
 }
 
+export function apiUrl(path: string, configured: string = import.meta.env?.VITE_API_BASE_URL ?? '') {
+  const base = configured.trim();
+  if (!base) return '/api/v1/' + path;
+
+  const invalid = new Error('网关地址配置无效，请联系管理员。');
+  if (/[\\?#\s]/.test(base) || base.startsWith('//')) throw invalid;
+  const relative = base.startsWith('/');
+  if (!relative && !/^https?:\/\/[^/]/i.test(base)) throw invalid;
+  let url: URL;
+  try {
+    url = new URL(base, relative ? 'https://localhost' : undefined);
+  } catch {
+    throw invalid;
+  }
+  if (url.username || url.password || url.pathname.startsWith('//')) throw invalid;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw invalid;
+
+  const prefix = url.pathname.replace(/\/+$/, '');
+  const root = prefix.endsWith('/api/v1') ? prefix : prefix + '/api/v1';
+  return (relative ? '' : url.origin) + root + '/' + path;
+}
+
 export async function request(path: string, body: unknown, token?: string, method = 'POST', key?: string) {
-  const response = await fetch('/api/v1/' + path, {
+  const response = await fetch(apiUrl(path), {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
