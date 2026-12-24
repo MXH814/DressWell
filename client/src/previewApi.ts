@@ -8,7 +8,8 @@ export type Slot = {
   snapshot: { title: string };
   image: { assetId: string; signedUrl: string | null; expiresAt: string | null } | null;
 };
-type Suggestion = { slots: Slot[]; missing: { position: string; reason: string }[] };
+export type Conditions = { occasion: string; manualConditions: string[] };
+export type Suggestion = { slots: Slot[]; reasons: string[]; missing: { position: string; reason: string }[] };
 
 export class ApiError extends Error {
   status: number;
@@ -23,8 +24,31 @@ export class ApiError extends Error {
   }
 }
 
+export function apiUrl(path: string, configured: string = import.meta.env?.VITE_API_BASE_URL ?? '') {
+  const base = configured.trim();
+  if (!base) return '/api/v1/' + path;
+
+  const invalid = new Error('网关地址配置无效，请联系管理员。');
+  if (/[\\?#\s]/.test(base) || base.startsWith('//')) throw invalid;
+  const relative = base.startsWith('/');
+  if (!relative && !/^https?:\/\/[^/]/i.test(base)) throw invalid;
+  let url: URL;
+  try {
+    url = new URL(base, relative ? 'https://localhost' : undefined);
+  } catch {
+    throw invalid;
+  }
+  if (url.username || url.password || url.pathname.startsWith('//')) throw invalid;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw invalid;
+
+  const prefix = url.pathname.replace(/\/+$/, '');
+  const root = prefix.endsWith('/api/v1') ? prefix : prefix + '/api/v1';
+  return (relative ? '' : url.origin) + root + '/' + path;
+}
+
 export async function request(path: string, body: unknown, token?: string, method = 'POST', key?: string) {
-  const response = await fetch('/api/v1/' + path, {
+  const response = await fetch(apiUrl(path), {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
@@ -77,9 +101,9 @@ function sameSource(a: Source, b: Source) {
     b.type === 'candidate' && a.candidateId === b.candidateId;
 }
 
-export async function suggest(accessToken: string, current?: Slot[]): Promise<Suggestion> {
+export async function suggest(accessToken: string, conditions: Conditions, current?: Slot[]): Promise<Suggestion> {
   const body = {
-    occasion: '日常', manualConditions: [],
+    occasion: conditions.occasion, manualConditions: conditions.manualConditions,
     ...(current && {
       slots: current.map(({ position, source }) => ({
         position, locked: position !== 'shoes',
@@ -92,8 +116,12 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
   const data = await request('outfits/suggestions', body, accessToken) as Suggestion;
   if (!Array.isArray(data.slots) || !data.slots.every(validSlot) ||
       new Set(data.slots.map(s => s.position)).size !== data.slots.length ||
+      !Array.isArray(data.reasons) || !data.reasons.every(reason => typeof reason === 'string') ||
       !Array.isArray(data.missing) || !data.missing.every(m => typeof m?.position === 'string' && typeof m.reason === 'string')) {
     throw new Error('搭配数据不完整，请重试。');
+  }
+  if (data.slots.some(slot => slot.availability !== 'wearable' || slot.source.type !== 'wardrobe')) {
+    throw new Error('推荐中有不可穿的衣物，请重新获取搭配。');
   }
   if (!current) return data;
   const missingShoes = data.missing.some(m => m.position === 'shoes');
@@ -105,7 +133,7 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
     if (!next) throw mismatch();
     const unchanged = sameSource(slot.source, next.source);
     if (slot.position === 'shoes' && !missingShoes) {
-      if (next.availability !== 'wearable' || next.locked || unchanged) throw mismatch();
+      if (next.locked || unchanged) throw mismatch();
       return next;
     }
     if (!unchanged || (slot.position !== 'shoes' && !next.locked)) throw mismatch();
@@ -113,7 +141,7 @@ export async function suggest(accessToken: string, current?: Slot[]): Promise<Su
     if (slot.image?.assetId !== next.image?.assetId) throw mismatch();
     return { ...slot, image: next.image };
   });
-  return { slots, missing: data.missing };
+  return { ...data, slots };
 }
 
 // Keep the result for late 401s from this token pair. A new login or rotation has its own key.
