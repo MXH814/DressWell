@@ -52,6 +52,9 @@ class LowerTest(unittest.TestCase):
             ("牛仔裤配纽扣", "review"), ("直筒牛仔裤", "bottom"),
             ("纽扣设计连衣裙", "dress"), ("假两件式连衣裙", "dress"),
             ("牛仔裤 12条装", "review"), ("牛仔裤 1条", "bottom"),
+            ("牛仔裤两条包邮", "review"), ("两条牛仔裤一起出", "review"),
+            ("牛仔裤一条50元两条90元", "review"),
+            ("牛仔裤专用扣子 10枚", "exclude"), ("两条纹运动裤", "bottom"), ("三条杠运动裤", "bottom"),
             ("运动裤 HY34 件", "bottom"), ("牛仔裤 160-190 条", "bottom")
         ]:
             with self.subTest(title=title):
