@@ -15,7 +15,7 @@
 | **指定规格比价** | 基于单次数据库读快照与统一核算时刻 `now`，区分同款下的有效报价与排除报价；按本人有效券资格核算到手价；按不同平台去重判定展示模式 | 不在在线查价请求中等待外部电商爬虫或大模型推理；不把未核实的历史采集记录或错规格低价混入有效排序 |
 | **证据模式隔离** | 严格区分正式快照模式（`verified_snapshot`，仅 `verified` 可入选有效区）与非生产课程验收模式（`acceptance_fixture`，仅读写 `simulated` 夹具） | 禁止在生产环境（`NODE_ENV=production`）开启 `acceptance_fixture`；禁止用模拟报价冒充真实平台接入 |
 | **报价失效维护** | 校验 `quote_maintainer` 角色；通过条件原子更新保证并发作废仅产生一条 `QuoteStatusChange` 变更记录；保留作废历史供审计与拦截旧清单重放 | 禁止普通 `member` 执行维护操作；禁止 `quote_maintainer` 越权访问任何成员的私人衣橱或搭配 |
-| **运行形态（双实现等价）** | 线上默认由 AIDAP Edge `api-proxy`（[`domain.ts`](../../supabase/functions/api-proxy/domain.ts#L160-L296)）+ PostgreSQL `STABLE` RPC [`comparePricesContext`](../../infra/aidap/client-api.sql#L582-L618) / `VOLATILE` RPC [`invalidateQuote`](../../infra/aidap/client-api.sql#L1114-L1145) 执行；同契约 NestJS 参考实现位于 [`services/api-server/src/pricing/`](../../services/api-server/src/pricing/compare.ts) | 两者共用同一份算价与过滤规则，由 CI `edge-parity.test.mjs` 与 `pricing.mjs` 实库验证完全等价 |
+| **运行形态** | 默认由 [Edge 分派](../../supabase/functions/api-proxy/client-api.ts#L276-L315)。读 RPC [`dresswell_api_read`](../../infra/aidap/client-api.sql#L347-L355)（`STABLE`）接收操作名 `comparePricesContext` 或 `getQuoteForMaintenance`。写 RPC [`dresswell_api_call`](../../infra/aidap/client-api.sql#L648-L658)（`VOLATILE`）接收操作名 `invalidateQuote` | 操作名通过 `p_op` 传入。算价见 [Edge](../../supabase/functions/api-proxy/domain.ts#L160-L296) 和 [NestJS](../../services/api-server/src/pricing/compare.ts) |
 
 ---
 
@@ -42,6 +42,23 @@
 | `validPlatformCount` | `integer`（`≥ 0`） | `validQuotes` 按 `platform` 去重后的有效平台数 |
 | `validQuotes` | `ValidQuote[]` | 通过全部核验规则的有效报价，按 `(payableMinor ASC, quoteId ASC)` 排序，含 `listPriceMinor`、`discountMinor`、`shippingMinor`、`payableMinor`、`couponEligibility` 与来源信息 |
 | `excludedQuotes` | `ExcludedQuote[]` | 同款下未入选的报价，保留原字段、`payableMinor: null` 及全部命中的 `exclusionReasons[]` |
+
+### 2.3 报价维护的输入与输出（UC-17）
+
+两个[维护操作](../api/openapi.yaml#L626-L659)都要求 `Authorization: Bearer <token>`，调用者须有 `quote_maintainer` 角色。路径参数 `quoteId` 必填，类型为 `Id`（1–128 字符）。普通成员调用返回 `403`。
+
+| 操作 | 请求 | 除路径参数和鉴权外的输入 | 成功结果 |
+| --- | --- | --- | --- |
+| 查询 `getQuoteForMaintenance` | `GET /api/v1/price-quotes/{quoteId}` | 无请求体，无需幂等键 | `200`，`data` 为 `QuoteMaintenance`，含 `quote` 与 `history` |
+| 作废 `invalidateQuote` | `PATCH /api/v1/price-quotes/{quoteId}/status` | 请求头 `Idempotency-Key` 必填且为 UUID。JSON 请求体必须包含 `status` 和 `reason` | `200`，`data` 为 `QuoteMaintenance`，含失效后的 `quote` 与 `history` |
+
+作废请求体示例：
+
+```json
+{"status":"invalid","reason":"店铺已撤回该报价"}
+```
+
+[输入与响应结构](../api/openapi.yaml#L1536-L1559)限定 `status` 只能为 `"invalid"`，`reason` 为 1–300 字符，不接受额外字段。网络重试复用同一幂等键和请求内容，同键不同内容返回 `409`。`quote` 是 `QuoteSnapshot`，`history` 是 `QuoteStatusChange[]`，每条包含 `changeId`、`fromStatus`、`toStatus`、`reason` 和 `changedAt`。首次从 `active` 改为 `invalid` 时，状态和变更记录在同一事务提交。
 
 ---
 
@@ -73,13 +90,13 @@ flowchart TD
 - **证据隔离读取条件**：
   - 正式模式（`verified_snapshot`）：仅读取 `evidence IN ('verified', 'historical')`；其中 `historical` 永远在过滤阶段命中 `source_unverified` 而进入 `excludedQuotes`，绝不参与有效排序。
   - 验收夹具模式（`acceptance_fixture`）：仅读取 `evidence = 'simulated'`，与真实历史或正式快照完全隔离。
-- **单快照一致性**：在 AIDAP Edge 路径下，`comparePricesContext` 定义为 PostgreSQL `STABLE` 函数（[`client-api.sql`](../../infra/aidap/client-api.sql#L352)），PostgreSQL 在整个函数内复用同一读快照与同一个 `v_now := now()`；NestJS 路径下采用 `RepeatableRead` 事务，保证并发作废或资格更新不会造成单次请求内前后不一致。
+- **单快照一致性**。Edge 将操作名 `comparePricesContext` 传给 `STABLE` 函数 [`dresswell_api_read`](../../infra/aidap/client-api.sql#L347-L355)，在[比价分支](../../infra/aidap/client-api.sql#L582-L618)使用同一读快照与核算时间。NestJS 使用 `RepeatableRead` 事务。写入则由 `dresswell_api_call` 的 [`invalidateQuote` 分支](../../infra/aidap/client-api.sql#L1114-L1145)处理。
 
 ---
 
 ## 4　核心算法规则
 
-算法在 NestJS（[`compare.ts`](../../services/api-server/src/pricing/compare.ts#L20-L71)）与 AIDAP Edge（[`domain.ts`](../../supabase/functions/api-proxy/domain.ts#L160-L296)）中均采用 `BigInt` 整数分运算并保持完全一致。
+[NestJS](../../services/api-server/src/pricing/compare.ts#L20-L71) 和 [AIDAP Edge](../../supabase/functions/api-proxy/domain.ts#L160-L296) 均用 `BigInt` 按整数分计算。
 
 ### 4.1 优惠资格与减免额决策（`discountOf`）
 
@@ -156,7 +173,7 @@ flowchart TD
 ## 6　关键技术取舍
 
 1. **全程 `BigInt` 人民币整数分，禁止浮点数算价**：避免 `159.9 - 10.0 + 8.0` 浮点误差，同时显式拦截 `reduction > listPriceMinor` 与超出 `Number.MAX_SAFE_INTEGER` 的异常金额。
-2. **比价结果按请求实时计算，不落“最低价缓存表”**：券资格因人而异（`(quoteId, userId)`）、有效期随时推移（`validUntil <= now`）、优惠模式可由用户随时切换（`eligible_only` ↔ `exclude_coupons`）。将 `PriceQuote` 与 `CouponEligibility` 按第三范式拆表、按请求在单次读快照内实时汇总，既消除脏缓存风险，也在 100 条报价并发压测中远低于 2 秒（UC-19 目标）。
+2. **按请求计算比价结果**。优惠资格取决于 `(quoteId, userId)`，报价会过期，成员也可以切换用券模式。系统分开存储报价与个人资格，在同一读快照中汇总。[本地模拟测试](../api/local-integration.md#L92)使用 100 条报价，预热后 5 个会话各执行 4 轮，含 HTTP 与响应校验的 P95 为 63 ms。共享环境是否达到 UC-19 的 2 秒目标需另行实测。
 3. **原始采集表 `Product` 与可比价表 `PriceQuote` 物理隔离**：138,662 条五平台采集记录保留在商品池表 `Product`（当前 `tagStatus='pending'`），只有经核实清单或显式投影的记录才进入 `CatalogProduct / ProductVariant / PriceQuote`，避免未核实标题价污染比价排序（详见 [ADR 0002](../adr/0002-verifiable-price-facts-and-catalog-separation.md)）。
 
 ---
@@ -165,4 +182,4 @@ flowchart TD
 
 - **AIDAP Edge 线上主实现**：[`supabase/functions/api-proxy/domain.ts`](../../supabase/functions/api-proxy/domain.ts#L160-L296)、[`infra/aidap/client-api.sql`](../../infra/aidap/client-api.sql#L582-L639)（`comparePricesContext` / `getQuoteForMaintenance`）与 [`invalidateQuote`](../../infra/aidap/client-api.sql#L1114-L1145)。
 - **NestJS 参考实现**：[`services/api-server/src/pricing/compare.ts`](../../services/api-server/src/pricing/compare.ts)、[`prices.controller.ts`](../../services/api-server/src/pricing/prices.controller.ts)、[`services/api-server/src/catalog/bridge.ts`](../../services/api-server/src/catalog/bridge.ts)。
-- **回归测试**：[`services/api-server/test/pricing.mjs`](../../services/api-server/test/pricing.mjs#L59-L137)（100 条报价 5 会话 × 4 轮并发压测、券资格未知/不可用/不用券切换、同平台多店去重、报价作废幂等与角色隔离）、[`services/api-server/test/edge-parity.test.mjs`](../../services/api-server/test/edge-parity.test.mjs)（0 元券条件、双实现等价与 `STABLE` 快照验证）、[`services/api-server/test/bridge.test.mjs`](../../services/api-server/test/bridge.test.mjs)（历史报价投影与核验清单并发写入）。
+- **回归测试**。[`pricing.mjs`](../../services/api-server/test/pricing.mjs#L59-L137) 覆盖并发排序、券资格、平台去重、作废幂等与角色隔离。[`edge-parity.test.mjs`](../../services/api-server/test/edge-parity.test.mjs) 对照零元券、输入边界与快照一致性。[`evidence.test.mjs`](../../services/api-server/test/evidence.test.mjs) 检查默认模式的历史样本排除和模拟数据隔离。[`bridge.test.mjs`](../../services/api-server/test/bridge.test.mjs) 检查历史报价投影与核验清单并发写入。

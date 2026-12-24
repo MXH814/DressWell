@@ -51,4 +51,5 @@
 - **验证证据**：
   - 138,662 条五平台原始记录已通过分片幂等入库与线上 `verify-product-pool.py` 验活；
   - [`services/api-server/test/bridge.test.mjs`](../../services/api-server/test/bridge.test.mjs) 验证了并发投影防竞态、`--bundle` 整批事务回滚、已作废报价防覆写（`skippedInvalidQuotes`）及严禁跨平台关联；
-  - [`services/api-server/test/pricing.mjs`](../../services/api-server/test/pricing.mjs) 验证了 `verified / historical / simulated` 三类证据严格隔离与 100 条报价并发排序。
+  - [`evidence.test.mjs`](../../services/api-server/test/evidence.test.mjs) 验证默认模式下未核实的历史报价不会进入有效排序，模拟报价不会作为正式证据展示。
+  - [`pricing.mjs`](../../services/api-server/test/pricing.mjs#L59-L137) 使用 100 条模拟报价，检查 5 个会话并发执行 4 轮时的排序，以及券资格、平台去重和作废幂等。样本和耗时见[本地记录](../api/local-integration.md#L92-L93)。

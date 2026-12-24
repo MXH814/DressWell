@@ -15,7 +15,7 @@
 | **草稿推荐与只换单件** | 解析前端草稿槽位、核对归属与可穿性、排除已用实物、按显式标签证据打分选件、生成可追溯的推荐理由与缺项说明 | 不隐式写入 `Outfit`；不凭图片像素或商品标题捏造防水、透气等未标记属性；不主动抓取外部商家商品 |
 | **持久化与版本控制** | 在单事务内保存 `Outfit` + `OutfitSlot` 快照；更新槽位时校验乐观锁 `version` 并递增；绑定反馈到提交时的 `outfitVersion` 与单品快照 | 不允许客户端传入的 `title`、`availability`、`image` 或 `candidateSpec` 覆盖服务端真实记录 |
 | **数据隔离与图片** | 仅查询当前认证成员 `userId` 的衣橱与候选；草稿/详情只返回 `assetId` 引用，由响应层在事务外批量签发短时只读 URL | 不暴露他人资源（越权与不存在统一返回 `404`）；不向 `quote_maintainer` 或匿名访客开放 |
-| **运行形态（双实现等价）** | 线上默认由 AIDAP Edge `api-proxy`（[`domain.ts`](../../supabase/functions/api-proxy/domain.ts#L342-L447)）+ PostgreSQL `STABLE` RPC [`dresswell_api_read`](../../infra/aidap/client-api.sql#L421-L447) / `VOLATILE` RPC [`dresswell_api_call`](../../infra/aidap/client-api.sql#L648) 执行；同契约 NestJS 参考实现位于 [`services/api-server/src/outfits/`](../../services/api-server/src/outfits/suggestions.ts) | 两者共用同一份 OpenAPI 契约与算法规则，由 CI 实库一致性测试验证输出等价 |
+| **运行形态** | 默认由 [Edge 推荐函数](../../supabase/functions/api-proxy/domain.ts#L342-L447) 与 PostgreSQL [读取](../../infra/aidap/client-api.sql#L421-L447)、[写入](../../infra/aidap/client-api.sql#L648) RPC 处理。独立上游使用 [NestJS 推荐实现](../../services/api-server/src/outfits/suggestions.ts) | 两端遵循同一 OpenAPI 契约，回归范围见文末 |
 
 ---
 
@@ -38,7 +38,7 @@
 | --- | --- | --- |
 | `slots` | `OutfitSlot[]` | 补齐服务端现态快照的槽位列表；包含 `position`、`source`、`locked`、`snapshot`（`title/category/color/size/candidateSpec?`）、`image`（`{assetId, signedUrl, expiresAt} \| null`）、`availability`（`wearable \| candidate \| unavailable \| returned`）及候选关联字段 |
 | `reasons` | `string[]` | 基于命中的 `sceneTags` 生成的依据说明；若存在未被任何新选单品命中的 `manualConditions`，追加「缺少标签依据，请自行确认」提示 |
-| `missing` | `{ position, reason }[]` | 缺失或无可替换单品的位置与中文原因（如局部换鞋无替代时原样保留旧鞋并记录 `position: "shoes"`） |
+| [`missing`](../api/openapi.yaml#L1199-L1205) | `{ position, reason }[]` | 每个缺项含位置和中文原因。客户端遍历数组，按 `position` 将 `reason` 显示在对应槽位。 |
 
 ---
 
@@ -62,7 +62,7 @@ flowchart TD
     H --> J["按规则打分排序并选件"]
     I --> J
     J --> K{"有可用候选?"}
-    K -->|局部换件且无替代| L["保留原槽位并写入 missing.shoes"]
+    K -->|局部换件且无替代| L["保留原槽位，向 missing 追加 {position: replacePosition, reason}"]
     K -->|整套推荐且必选位缺件| M["写入 missing 缺项列表"]
     K -->|命中最佳单品| N["写入新槽位 + 记录证据 reasons"]
     L --> O["补齐未命中条件的待确认提示"]
@@ -112,7 +112,7 @@ $$\text{score}(item) = 4 \times |\text{matches}| + 2 \times \mathbb{I}(\text{occ
 1. **局部替换模式（`replacePosition` 非空）**：
    - 仅对 `replacePosition` 选取得分最高的 1 件单品；
    - 若找到，将草稿中原位置替换为新单品（`locked = false`），其余所有槽位保持原来源、原 `locked` 标志与原 `image.assetId` 不变；
-   - 若无其他可穿候选，**原样保留原位置单品**，并在 `missing` 追加 `{ position, reason: "暂无其他可替换的<位置中文名>，已保留原搭配。" }`。
+   - 若目标槽位未锁定但没有其他可穿候选，保留原槽位，向 `missing` 追加 `{position: replacePosition, reason}`。例如，空候选时只换下装返回 `"missing": [{"position":"bottom","reason":"暂无其他可替换的下装，已保留原搭配。"}]`。只换鞋则返回 `"missing": [{"position":"shoes","reason":"暂无其他可替换的鞋履，已保留原搭配。"}]`。
 2. **整套推荐模式（`replacePosition` 为空）**：
    - **主体互斥规则（`dress` vs `top + bottom`）**：若草稿未包含 `dress`，且同时未包含 `top` 与 `bottom`，且衣橱存在可穿 `dress`，当且仅当满足以下条件之一时优先选 `dress`：
      - `top` 或 `bottom` 至少一类缺件；或
@@ -141,7 +141,7 @@ $$\text{score}(item) = 4 \times |\text{matches}| + 2 \times \mathbb{I}(\text{occ
 | 槽位指向已退货、已归档或不可穿单品 | `resolveSlots` | `409 ITEM_NOT_WEARABLE` | 拒绝悄悄改掉用户锁定项，客户端保留原画面并提示重选 |
 | 请求替换 `locked: true` 的位置 | `suggest` / `updateOutfitSlot` | `409 SLOT_LOCKED` | 必须先显式解锁才允许替换 |
 | 编辑已存搭配时 `version` 过期 | `updateOutfitSlot` / `createOutfitFeedback` | `409 OUTFIT_VERSION_CONFLICT` | 要求客户端重新读取最新 `Outfit` 后再提交 |
-| 无其他可穿替代鞋 | `suggest` | `200 OK`（`missing` 含 `shoes`） | 非错误；原样保留当前鞋及锁定衣物，界面提示缺项 |
+| 局部替换无可穿候选 | `suggest` | `200 OK`，`missing` 的新增项满足 `position === replacePosition` | 保留原槽位及其他选择，按新增项的 `reason` 提示用户 |
 | 私图签名服务瞬态异常 | 事务外 `signReferences` | 非严格场景降级 `signedUrl: null`（保留 `assetId`） | 客户端按 `assetId` 核对同一张图，不因无图/签名刷新误判换件 |
 
 ---
@@ -158,4 +158,4 @@ $$\text{score}(item) = 4 \times |\text{matches}| + 2 \times \mathbb{I}(\text{occ
 
 - **AIDAP Edge 线上主实现**：[`supabase/functions/api-proxy/domain.ts`](../../supabase/functions/api-proxy/domain.ts#L342-L447)、[`infra/aidap/client-api.sql`](../../infra/aidap/client-api.sql#L213-L342)（`dresswell_resolve_slots`）与 [`suggestOutfitContext`](../../infra/aidap/client-api.sql#L421-L447)。
 - **NestJS 参考实现**：[`services/api-server/src/outfits/suggestions.ts`](../../services/api-server/src/outfits/suggestions.ts)、[`slots.ts`](../../services/api-server/src/outfits/slots.ts)、[`outfits.controller.ts`](../../services/api-server/src/outfits/outfits.controller.ts)。
-- **回归测试**：[`services/api-server/test/api.test.mjs`](../../services/api-server/test/api.test.mjs)（衣橱过滤、锁定冲突、版本冲突、反馈快照）、[`services/api-server/test/preview.mjs`](../../services/api-server/test/preview.mjs)（无替代鞋、只换鞋、409 保留预览、双击防重）、[`services/api-server/test/edge-parity.test.mjs`](../../services/api-server/test/edge-parity.test.mjs)（NestJS 与 Edge 契约等价验证）。
+- **回归测试**。[`api.test.mjs`](../../services/api-server/test/api.test.mjs) 检查衣橱过滤、锁定冲突、版本冲突和反馈快照。[`preview.mjs`](../../services/api-server/test/preview.mjs#L65-L135) 检查无替代鞋、只换鞋、409 后保留预览与恢复网络后双击防重。

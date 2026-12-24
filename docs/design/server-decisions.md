@@ -19,7 +19,7 @@
 **实际部署方案 vs 备选方案**：
 
 - **线上实际采用（默认）**：AIDAP 自定义路由 `/api/v1` → 原生 Deno Edge Function [`supabase/functions/api-proxy/`](../../supabase/functions/api-proxy/index.ts) + PostgreSQL 事务 RPC [`infra/aidap/client-api.sql`](../../infra/aidap/client-api.sql)（`STABLE dresswell_api_read` + `VOLATILE dresswell_api_call`）。原生承载全部 35 个 OpenAPI 操作与 3 个 `/api/v1/product-pool/*` 维护路由，共享 5 分钟空闲自动休眠，无 `Serverless APIG` ≥ ¥100 余额门槛。
-- **备选与重计算演进方案**：独立 TypeScript / NestJS 模块化单体 [`services/api-server/`](../../services/api-server/)，目前作为同契约参考实现、本地 `npm run api:selftest` 基线及离线目录同步（`npm run api:catalog-sync`）入口。后续引入高耗时视觉模型或独立检索索引时，设置 `UPSTREAM_API_BASE_URL`（按需开启 `DEPLOY_VEFAAS_API=true`）即可由 `api-proxy` 平滑透传，客户端零改动。
+- **备选上游**。独立 [NestJS 服务](../../services/api-server/) 是本地联调和离线目录同步的入口。配置 `UPSTREAM_API_BASE_URL` 后，Edge 将客户端业务请求转到该服务。商品池的统计、导入和批次查询始终由 Edge 直接处理。
 
 ```mermaid
 flowchart TB
@@ -29,7 +29,9 @@ flowchart TB
     Edge --> Storage
     Edge --> RPC["PostgreSQL 事务 RPC（client-api.sql）"]
     RPC --> DB[("AIDAP PostgreSQL · 业务事实与 138,662 条商品池")]
-    Edge -.->|备选切换：配置 UPSTREAM_API_BASE_URL| API["备选方案：独立 NestJS API（services/api-server）"]
+    Edge -->|商品池三个路由始终本地处理| Pool["Edge handlePool"]
+    Pool --> DB
+    Edge -.->|仅业务请求配置 UPSTREAM_API_BASE_URL 后转发| API["备选方案：独立 NestJS API（services/api-server）"]
     API -.-> Auth
     API -.-> Storage
     API -.-> DB
@@ -79,13 +81,14 @@ services/api-server/            同契约 NestJS 参考实现、本地 selftest 
 | --- | --- | --- |
 | 1. 基线与单迁移序列 | Prisma 迁移与基线 SQL 合一，37/37 张 `public` 表全部开启 RLS，4 条 Storage 策略与 2 个私有桶生效 | 仅向前修复迁移，不回滚用户数据 |
 | 2. 统一 `/api/v1` 契约 | 35 个 OpenAPI 操作与 3 个商品池维护路由全部收敛在 `api-proxy`，CORS 预检放行 `Authorization`、`Content-Type`、`Idempotency-Key` | 按 git 版本回滚 Edge Function 部署 |
-| 3. 双运行时等价与平滑切流 | CI 在同一套实库同时验证 NestJS 与 Deno Edge 等价性；线上默认原生 Edge，配置 `UPSTREAM_API_BASE_URL` 可切独立上游 | 清空 `UPSTREAM_API_BASE_URL` 即秒级切回原生 Edge，不触发双写 |
+| 3. 客户端业务切换 | 对照测试覆盖零元券、输入边界及快照一致性。商品池始终在 Edge | 上游无法连接时业务请求失败，不重放写请求。清空 `UPSTREAM_API_BASE_URL` 并使配置生效后复核统计和查价 |
 
 ---
 
 ## 部署流水线与验收口径
 
-- **云端自动部署现状**：[`.github/workflows/deploy-aidap.yml`](../../.github/workflows/deploy-aidap.yml) 与 [`infra/aidap/bootstrap-cloud.sh`](../../infra/aidap/bootstrap-cloud.sh) 已完成全 8 步自动部署实测通过（[run 51226967816](https://github.com/MXH814/DressWell/actions/runs/51226967816)）：涵盖工作区唤醒与 300s 自动休眠、Prisma 迁移、SQL RPC & RLS 初始化、Auth & AI Gateway 配置、Edge Functions（`aidap-health` / `api-proxy`）与自定义路由绑定、前端 `client/dist` Python `zipfile` 打包上传至 IGA Pages（项目 `zpcj9r258i`）以及 Step 8 实时验活（公开示例与 138,662 商品池）。
+- **部署记录（北京时间 2026 年 12 月 24 日）**。[自动部署流程](../../.github/workflows/deploy-aidap.yml)调用[部署脚本](../../infra/aidap/bootstrap-cloud.sh)。[19:42 的运行](https://github.com/MXH814/DressWell/actions/runs/51577078216)成功。[19:47 的运行](https://github.com/MXH814/DressWell/actions/runs/51577838141)在第 7 步发布前端时失败。Pages 数据面不可用，CLI 改用管理 API，`dcdn:CreatePagesDeploy` 返回 403。资源上传和环境变量同步成功不能证明该版本已发布。
+- **共享环境核验**。当晚只读检查中，`/functions/v1/aidap-health` 显示 `upstreamApi.configured=false`。`/api/v1/health/ready`、`/api/v1/public/examples`、`/api/v1/product-pool/stats` 均返回 200，商品池共 138,662 条。验证前端时还需核对 Pages 当前版本、实际请求目标和登录后的用户流程。
 - **分阶段真实验收顺序**：
 
 | 交付顺序 | 用真实数据验证什么 | 记录什么 |

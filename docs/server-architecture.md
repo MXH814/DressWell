@@ -13,7 +13,7 @@
 业务模块按统一 OpenAPI 契约（35 个客户端操作 + 3 个商品池维护路由）清晰分层，共享 AIDAP PostgreSQL、Supabase Auth 与私有对象存储。在运行形态上明确区分**线上实际落地方案**与**重计算备选方案**（详见 [ADR 0001](adr/0001-modular-monolith-and-aidap-edge-deployment.md)）：
 
 - **实际线上部署方案（默认，纯 AIDAP Edge 原生）**：由 AIDAP 统一网关与自定义路由 `/api/v1` 直接进入 Deno Edge Function [`supabase/functions/api-proxy/`](../supabase/functions/api-proxy/index.ts)，原生执行全部 35 个客户端操作及商品池导入，通过 PostgreSQL 事务 RPC [`infra/aidap/client-api.sql`](../infra/aidap/client-api.sql)（`STABLE dresswell_api_read` 单快照只读、`VOLATILE dresswell_api_call` 账号行锁 + 幂等回执）保证一致性，共享 5 分钟空闲自动休眠。
-- **备选与演进方案（独立 NestJS 上游 + 离线批处理）**：保留模块化单体 [`services/api-server/`](../services/api-server/) 作为同契约参考实现、离线目录同步入口（`npm run api:catalog-sync`）与本地联调基线；未来引入重型视觉模型或独立检索索引时，仅需配置 `UPSTREAM_API_BASE_URL` 即可由 `api-proxy` 平滑透传至独立 NestJS 服务，客户端零改动。两套实现由 CI [`edge-parity.test.mjs`](../services/api-server/test/edge-parity.test.mjs) 保持契约等价。
+- **备选上游与离线任务**。[NestJS 服务](../services/api-server/) 保留为本地联调基线与离线目录同步入口。独立上游就绪后，`UPSTREAM_API_BASE_URL` 可切换客户端业务请求。商品池的统计、导入和批次查询始终留在 Edge，见[路由对照表](adr/0003-single-identity-routing-and-gradual-migration.md)。[两端对照测试](../services/api-server/test/edge-parity.test.mjs)覆盖零元券、输入边界与读快照一致性。
 
 ```mermaid
 flowchart TB
@@ -24,7 +24,9 @@ flowchart TB
     E --> Storage
     E --> RPC["PostgreSQL 事务 RPC（dresswell_api_read STABLE / dresswell_api_call VOLATILE）"]
     RPC --> DB[("AIDAP PostgreSQL（37 表 RLS + 商品池 + 业务事实）")]
-    E -.->|可选切流：配置 UPSTREAM_API_BASE_URL| API["备选方案：独立 NestJS API（services/api-server 模块化单体）"]
+    E -->|商品池三个路由始终本地处理| Pool["Edge handlePool"]
+    Pool --> DB
+    E -.->|仅业务请求配置 UPSTREAM_API_BASE_URL 后转发| API["备选方案：独立 NestJS API（services/api-server 模块化单体）"]
     API -.-> DB
     API -.-> Auth
     API -.-> Storage

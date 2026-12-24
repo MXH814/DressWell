@@ -25,7 +25,16 @@
    - 私有图片按 `users/{auth.uid()}/...` 路径隔离在私有 Storage 桶 `dresswell-user-photos`（上限 15 MiB，支持 JPEG/PNG/WebP/HEIC/HEIF），先申请签名直传，再经 `complete` 校验归属、大小与真实魔数类型；批量重签任一越权整批返回 `404`。
 2. **单一路由归属与无损切换**：
    - 客户端与维护端全部统一收敛在 AIDAP 自定义路由 `/api/v1/*`（Edge Function `api-proxy`）；
-   - 未配置 `UPSTREAM_API_BASE_URL` 时，全部 35 个客户端操作由 `api-proxy` + PostgreSQL RPC 原生执行；配置 `UPSTREAM_API_BASE_URL` 时，全部请求统一透传至外部上游，**绝不对同一写请求向两套后端重复派发**，且随时可通过清空该变量秒级回退到原生 Edge 实现。
+   - [网关分派顺序](../../supabase/functions/api-proxy/index.ts#L143-L187)是先匹配 `poolPath` 并交给 [`handlePool`](../../supabase/functions/api-proxy/product-pool.ts#L124-L145)，再读取 `UPSTREAM_API_BASE_URL`。三个商品池路由始终由 Edge 处理。其余业务请求在未配置上游时由 Edge 原生处理，配置后由网关转发给上游。以 `/api/v1` 为前缀：
+
+     | 请求 | 未配置上游 | 已配置 NestJS 上游 |
+     | --- | --- | --- |
+     | `GET /product-pool/stats`（公开统计） | Edge | Edge |
+     | `POST /product-pool/import`（维护令牌） | Edge | Edge |
+     | `GET /product-pool/batches/{batchId}`（维护令牌） | Edge | Edge |
+     | `POST /price-comparisons`（成员查价） | Edge + PostgreSQL RPC | NestJS |
+
+   - 上游连接失败时，查价等业务请求返回 `503`，网关不在本地重放。回退时清空该变量并使配置生效，再分别检查商品池统计和查价，避免把商品池可读误判为业务上游可用。
 3. **单一数据库迁移序列与纵深安全**：
    - 所有表结构变更纳入 [`services/api-server/prisma/migrations/`](../../services/api-server/prisma/migrations/) 单一迁移序列，空库与已有基线库均可幂等升级；
    - 线上 37/37 张 `public` 业务表全部开启 PostgreSQL RLS，4 条 Storage RLS 策略生效；SQL 事务函数全部采用 `SECURITY INVOKER SET search_path = ''` 且仅授权 `service_role`，并在业务 SQL 中显式叠加 `WHERE "userId" = v_user_id` 双重防线；
