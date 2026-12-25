@@ -1,77 +1,161 @@
 import { useState } from 'react';
-import { compareSamples, product, type Offer } from './prices';
+import { compareSamples, product as sample } from './prices';
+import { findProducts, getPrices, getProduct, type CatalogPage, type Prices, type Product, type Quote, type Summary } from './priceApi';
+import { ApiError, withSession, type Session } from './previewApi';
 import './prices.css';
 
-function money(minor: number) {
-  return '¥' + (minor / 100).toFixed(minor % 100 ? 2 : 0);
+function money(minor: number | null) {
+  if (minor === null) return '待核实';
+  const cents = minor % 100;
+  return '¥' + Math.floor(minor / 100) + (cents ? '.' + String(cents).padStart(2, '0') : '');
 }
 
-function Source({ offer }: { offer: Offer }) {
-  const verified = new Date(offer.verifiedAt).toLocaleString('zh-CN', {
+function Source({ offer }: { offer: Quote }) {
+  const verified = offer.verifiedAt && new Date(offer.verifiedAt).toLocaleString('zh-CN', {
     timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   });
+  const platform = offer.platform.replace(/^platform_([ab])$/, (_, id) => id.toUpperCase());
+  const name = '平台 ' + platform + ' · ' + offer.shopName;
   return <div className="source">
-    <strong>平台 {offer.platform} · {offer.shopName}</strong>
-    <small>核验于 <time dateTime={offer.verifiedAt}>{verified}</time></small>
+    <strong>{offer.sourceUrl ? <a href={offer.sourceUrl} target="_blank" rel="noreferrer">{name}</a> : name}</strong>
+    <small>{offer.verifiedAt ? <>核验于 <time dateTime={offer.verifiedAt}>{verified}</time></> : '核验时间待确认'}</small>
   </div>;
 }
 
-export function PriceComparison({ onBack }: { onBack: () => void }) {
-  const [code, setCode] = useState(product.styleCode);
-  const [searched, setSearched] = useState(true);
-  const [variant, setVariant] = useState(product.variants[0]);
+function Quotes({ prices, product }: { prices: Prices; product: Product }) {
+  const { valid, excluded, platformCount } = prices;
+  return <div aria-live="polite">
+    <p className="mode">{platformCount > 1 ? '跨平台比价 · ' + platformCount + ' 个平台' :
+      platformCount === 1 ? '平台内比价 · 仅一个平台有有效报价，暂无跨平台比较' : '暂无有效报价'}</p>
+    <ol aria-label="有效报价">
+      {valid.map(offer => <li key={offer.quoteId}>
+        <Source offer={offer} />
+        <div className="payable"><small>{offer === valid[0] ? '最低到手价' : '到手价'}</small>
+          <strong>{money(offer.payableMinor)}</strong></div>
+        <small>标价 {money(offer.listPriceMinor)} − 优惠 {money(offer.discountMinor)} ＋ 运费 {money(offer.shippingMinor)}</small>
+      </li>)}
+    </ol>
+    <details open={!valid.length}>
+      <summary>已排除的报价（{excluded.length}）</summary>
+      <ul>{excluded.map(offer => {
+        const spec = product.variants.find(v => v.variantId === offer.variantId);
+        return <li key={offer.quoteId}>
+          <Source offer={offer} /><span>标价 {money(offer.listPriceMinor)}</span>
+          <small>{spec ? spec.color + ' ' + spec.size : '规格待核实'} · {offer.reasons.join('、')}</small>
+        </li>;
+      })}</ul>
+    </details>
+  </div>;
+}
+
+type Member = { session: Session; onRefresh: (next: Session) => void; onExpired: () => void };
+
+export function PriceComparison({ onBack, member }: { onBack: () => void; member?: Member }) {
+  const [code, setCode] = useState(member ? '' : sample.styleCode);
+  const [matches, setMatches] = useState<CatalogPage>();
+  const [product, setProduct] = useState<Product | undefined>(member ? undefined : sample);
+  const [variant, setVariant] = useState(member ? '' : sample.variants[0].variantId);
   const [coupons, setCoupons] = useState(true);
-  const found = code.trim().toUpperCase() === product.styleCode;
-  const { valid, excluded, platformCount } = compareSamples(variant.variantId, coupons);
+  const [quotes, setQuotes] = useState<Prices>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const prices = member ? quotes : compareSamples(variant, coupons);
+
+  async function run(action: (token: string) => Promise<void>) {
+    if (!member || busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await withSession(member.session, member.onRefresh, action);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return member.onExpired();
+      setMessage(error instanceof ApiError || error instanceof TypeError || error instanceof DOMException
+        ? '查询失败，请稍后重试。' : '数据与当前查询不符，请重试。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function clearProduct() {
+    setProduct(undefined);
+    setQuotes(undefined);
+    if (member) setVariant('');
+  }
+
+  function search(more = false) {
+    const styleCode = code.trim();
+    if (!member) {
+      const found = styleCode.toUpperCase() === sample.styleCode;
+      setProduct(found ? sample : undefined);
+      setMessage(found ? '' : '未找到匹配款号。示例款号 ' + sample.styleCode);
+      return;
+    }
+    const previous = more && matches ? matches.items : [];
+    if (!more) {
+      clearProduct();
+      setMatches(undefined);
+    }
+    void run(async token => {
+      const { items, total } = await findProducts(token, styleCode, previous.length);
+      setMatches({ items: [...previous, ...items], total });
+      if (!total) setMessage('未找到匹配款号。');
+      if (total === 1 && !more) setProduct(await getProduct(token, items[0]));
+    });
+  }
+
+  function choose(item: Summary) {
+    clearProduct();
+    void run(async token => setProduct(await getProduct(token, item)));
+  }
+
+  function compare(id: string, useCoupons: boolean) {
+    setVariant(id);
+    setCoupons(useCoupons);
+    setQuotes(undefined);
+    if (member && id) void run(async token => setQuotes(await getPrices(token, id, useCoupons)));
+  }
 
   return <main className="studio pricing">
     <header>
-      <button className="text-button" onClick={onBack}>‹ 返回试搭</button>
-      <small>课程模拟数据</small>
+      <button className="text-button" disabled={busy} onClick={onBack}>‹ 返回试搭</button>
+      <small>{!member || quotes?.simulated ? '课程模拟数据' : '成员查价'}</small>
     </header>
     <section className="results">
       <h1>同款比价</h1>
-      <form onSubmit={event => { event.preventDefault(); setSearched(true); }}>
-        <input aria-label="款号" maxLength={80} value={code} placeholder="输入款号" onChange={event => {
+      <form onSubmit={event => { event.preventDefault(); search(); }}>
+        <input aria-label="款号" maxLength={80} value={code} disabled={busy} placeholder="输入款号" onChange={event => {
           setCode(event.target.value);
-          setSearched(false);
+          clearProduct();
+          setMatches(undefined);
+          setMessage(member ? '' : '示例款号 ' + sample.styleCode);
         }} />
-        <button disabled={!code.trim()} className="swap">查询</button>
+        <button disabled={busy || !code.trim()} className="swap">查询</button>
       </form>
-      {!searched || !found ? <p role="status" className="hint">
-        {searched && '未找到匹配款号。'}示例款号 {product.styleCode}
-      </p> : <>
+      {matches && matches.total > 1 && <div className="product-picker">
+        <select aria-label="匹配商品" disabled={busy} value={product?.productId ?? ''} onChange={event => {
+          const item = matches.items.find(match => match.productId === event.target.value);
+          if (item) choose(item);
+        }}>
+          <option value="" disabled>选择商品（{matches.total} 款）</option>
+          {matches.items.map(item => <option key={item.productId} value={item.productId}>{item.brand} {item.title}</option>)}
+        </select>
+        {matches.items.length < matches.total && <button className="text-button" disabled={busy} onClick={() => search(true)}>加载更多</button>}
+      </div>}
+      {(busy || message) && <p role="status" className="hint">{busy ? '正在查询…' : message}</p>}
+      {product && <>
         <div className="price-title"><h2>{product.title}</h2>
-          <label><input type="checkbox" checked={coupons} onChange={event => setCoupons(event.target.checked)} />计算可用券</label>
+          <label><input type="checkbox" disabled={busy} checked={coupons} onChange={event => compare(variant, event.target.checked)} />计算可用券</label>
         </div>
         <div className="specs" role="group" aria-label="颜色和尺码">
-          {product.variants.map(option => <button key={option.variantId}
-            aria-pressed={variant.variantId === option.variantId} onClick={() => setVariant(option)}>
+          {product.variants.map(option => <button key={option.variantId} disabled={busy}
+            aria-pressed={variant === option.variantId} onClick={() => compare(option.variantId, coupons)}>
             {option.color} {option.size}
           </button>)}
         </div>
-        <div aria-live="polite" key={variant.variantId}>
-          <p className="mode">{platformCount > 1 ? '跨平台比价 · ' + platformCount + ' 个平台' :
-            platformCount === 1 ? '平台内比价 · 仅一个平台有有效报价，暂无跨平台比较' : '暂无有效报价'}</p>
-          <ol aria-label="有效报价">
-            {valid.map(offer => <li key={offer.quoteId}>
-              <Source offer={offer} />
-              <div className="payable"><small>{offer === valid[0] ? '最低到手价' : '到手价'}</small>
-                <strong>{money(offer.payableMinor)}</strong></div>
-              <small>标价 {money(offer.listPriceMinor)} − 优惠 {money(offer.discountMinor ?? 0)} ＋ 运费 {money(offer.shippingMinor ?? 0)}</small>
-            </li>)}
-          </ol>
-          <details open={!valid.length}>
-            <summary>已排除的报价（{excluded.length}）</summary>
-            <ul>{excluded.map(offer => {
-              const spec = product.variants.find(v => v.variantId === offer.variantId);
-              return <li key={offer.quoteId}>
-                <Source offer={offer} /><span>标价 {money(offer.listPriceMinor)}</span>
-                <small>{spec?.color} {spec?.size} · {offer.reasons.join('、')}</small>
-              </li>;
-            })}</ul>
-          </details>
-        </div>
+        {!product.variants.length && <p className="hint">暂无可选规格</p>}
+        {prices && <Quotes key={variant} prices={prices} product={product} />}
+        {member && variant && <button className="text-button refresh-price" disabled={busy}
+          onClick={() => compare(variant, coupons)}>刷新报价</button>}
       </>}
     </section>
   </main>;
