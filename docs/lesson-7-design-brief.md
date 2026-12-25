@@ -2,36 +2,61 @@
 
 **第 11 组**　从挑衣比价到日常搭配，你的 AI 衣橱管家
 
-## 课堂展示
+[01 穿搭推荐构件](#01-穿搭推荐构件)　·　[02 迭代计划与首轮验收](#02-迭代计划与首轮验收)　·　[03 测试策略与风险](#03-测试策略与风险)
 
-| 顺序 | 展示材料 | 汇报重点 |
-| :---: | --- | --- |
-| 01 | [业务模块关系图](server-architecture.md#逻辑业务模块划分edge-领域层与-nestjs-参考实现共用同一契约边界) | 穿搭、商品目录、比价与个人衣橱的职责和数据依赖 |
-| 02 | [穿搭推荐流程图](design/detailed-styling.md#3处理流程) | 可穿筛选、按条件排序、整套生成与局部替换 |
-| 03 | [跨平台比价流程图](design/detailed-pricing.md#3处理流程) | 同款同色同码核验、到手价计算与有效平台计数 |
-| 04 | [三轮迭代计划](iteration-plan.md) | 21 个用例在三个里程碑中的分配、交付范围与验收标准 |
-| 05 | [第一轮用户验收表](lesson-7-acceptance.md#v01-衣橱与第一套搭配) | 首轮 6 个用例的操作步骤、预期结果和访问权限 |
-| 06 | [测试策略与通过标准](test-plan.md#范围与执行顺序) | 分层测试，以及查价性能、照片权限和断网恢复的验收标准 |
+## 01 穿搭推荐构件
 
-## 第一轮验证进展
+**构件职责**　根据用户的穿着条件和个人衣橱生成搭配草稿，支持只替换指定单品，并说明推荐依据。
 
-截至 2026 年 12 月 25 日，**客户端自动化回归和云端权限复验已通过，真机连续操作仍待验收。**
-
-| 验证记录 | 结果与范围 |
+| 设计要点 | 处理规则 |
 | --- | --- |
-| [客户端回归](verification.md#整合后的最终回归) | 10 项单元测试通过。35 个场景在两种浏览器窗口尺寸下各执行一次，70 项均通过。 |
-| [云端部署](https://github.com/MXH814/DressWell/actions/runs/51577838141/attempts/2) · [双账号复验](https://github.com/MXH814/DressWell/issues/113#issuecomment-8059777738) | 公开示例可访问，访客无法读取私人衣橱。6 次跨账号请求均被拒绝，照片所有者仍能下载原图。 |
-| [真机验收任务](https://github.com/MXH814/DressWell/issues/113) | 从托管页登录，连续完成登记、条件推荐、锁定与局部替换、断网重试，重开后核对衣物、照片和可穿状态。 |
+| [输入](design/detailed-styling.md#21-suggestoutfit-输入参数) | 场合、手填条件。局部替换还需当前搭配、锁定状态和目标位置。 |
+| [筛选与排序](design/detailed-styling.md#4核心算法规则) | 排除不可穿和已选衣物。优先匹配手填条件，其次看场合，是否有主图仅作辅助。 |
+| [整套推荐](design/detailed-styling.md#43-选位策略) | 在连衣裙和上下装之间二选一，再补齐鞋履。缺少必需单品时给出提示。 |
+| [局部替换](design/detailed-styling.md#5异常分支与边界处理) | 只重选指定位置，保留其余单品、照片和锁定状态。没有备选时保留原搭配。 |
+| [输出](design/detailed-styling.md#22-suggestoutfit-输出结构http-200) | 返回搭配草稿、推荐理由和缺项提示。没有标签依据的条件单独提示用户确认。 |
 
-**[首轮发布条件](test-plan.md#验收记录)**　核心流程和照片权限检查全部通过，阻塞缺陷全部关闭。
+[穿搭推荐流程图](design/detailed-styling.md#3处理流程)　·　[标签评分依据](design/detailed-styling.md#42-标签证据打分公式)　·　**[进入迭代计划](#02-迭代计划与首轮验收)**
 
-## 设计与验收依据
+## 02 迭代计划与首轮验收
 
-| 主题 | 原始材料 |
+每轮一周，21 条用户故事均已关联到里程碑。　[GitHub 里程碑](https://github.com/MXH814/DressWell/milestones) · [迭代计划原文](iteration-plan.md)
+
+| 版本 | 计划周期 | 故事数 | 交付内容 | 验收标准 |
+| --- | --- | :---: | --- | --- |
+| [v0.1](https://github.com/MXH814/DressWell/milestone/1) | 12 月 18–24 日 | 6 | [衣橱与搭配](lesson-7-acceptance.md#v01-衣橱与第一套搭配) | 可生成搭配，换鞋保留锁定项，照片仅本人可读。 |
+| [v0.2](https://github.com/MXH814/DressWell/milestone/2) | 12 月 25–31 日 | 11 | [试搭与比价](lesson-7-acceptance.md#v02-买前搭配与比价) | 可试搭、复算到手价，重连后能找回搭配。 |
+| [v0.3](https://github.com/MXH814/DressWell/milestone/3) | 1 月 1–7 日 | 4 | [复用与反馈](lesson-7-acceptance.md#v03-从购入到日常穿着) | 留用只入橱一次，退货后不再推荐，反馈可追溯。 |
+
+### 首轮验收画面
+
+由登录成员在手机端从空衣橱开始，连续完成[登记衣物](https://github.com/MXH814/DressWell/issues/17)、[按条件推荐](https://github.com/MXH814/DressWell/issues/28)和[只换指定单品](https://github.com/MXH814/DressWell/issues/21)。
+
+| 操作 | 屏幕上的预期结果 |
 | --- | --- |
-| 技术方案 | [客户端构件](client-design.md#第七课客户端构件设计) · [接口契约](api/openapi.yaml) · [部署架构图](server-architecture.md#1服务边界与实际部署架构) · [架构决策记录](adr/README.md) |
-| 穿搭推荐 | [输入与输出](design/detailed-styling.md#2输入与输出契约) · [选件和排序规则](design/detailed-styling.md#4核心算法规则) · [异常处理](design/detailed-styling.md#5异常分支与边界处理) · [推荐技术取舍](design/detailed-styling.md#6关键技术取舍) · [推荐测试用例](test-cases.md#穿搭推荐) |
-| 跨平台比价 | [商品数据与报价核验](adr/0002-verifiable-price-facts-and-catalog-separation.md#1背景与数据证据) · [报价筛选](design/detailed-pricing.md#42-九类排除原因判定规则可多选累加) · [到手价与平台计数](design/detailed-pricing.md#43-到手价核算排序与平台模式降级) · [比价技术取舍](design/detailed-pricing.md#6关键技术取舍) · [比价测试用例](test-cases.md#跨平台比价) |
-| 迭代与测试 | [GitHub 里程碑](https://github.com/MXH814/DressWell/milestones) · [用例与接口追溯](design-traceability.md) · [第二轮验收](lesson-7-acceptance.md#v02-买前搭配与比价) · [第三轮验收](lesson-7-acceptance.md#v03-从购入到日常穿着) · [非功能验收](test-plan.md#非功能验收) · [风险预案](project-risks.md#建议的跟进方式) |
+| 在「管理衣物」附图登记后重开衣橱 | 衣物和照片可找回。「暂不可穿」的单品保留在衣橱，推荐时排除。 |
+| 填写场合与条件，点「生成搭配」 | 显示整套预览和选衣理由。缺少的单品、缺乏依据的条件都有提示。 |
+| 点「只换鞋」，分别测试有无备选 | 有备选时只更换鞋，其他单品和照片不变。无备选时保留原搭配并提示原因。 |
 
-[返回课堂展示](#课堂展示)
+访客只能看公开示例，其他成员无法获取私有照片。核心流程与权限检查全部通过、阻塞缺陷关闭后才发布。
+
+[首轮验收表](lesson-7-acceptance.md#v01-衣橱与第一套搭配)　·　[首轮验证记录](https://github.com/MXH814/DressWell/issues/113)　·　**[进入测试与风险](#03-测试策略与风险)**
+
+## 03 测试策略与风险
+
+| 版本 | 演示前的测试 | 主要风险与应对 |
+| --- | --- | --- |
+| v0.1 | [登记、筛选、换鞋](test-cases.md#穿搭推荐)、[照片权限](test-plan.md#非功能验收) | 锁定项或照片意外改变时，拒绝替换，保留原搭配。 |
+| v0.2 | 尺寸、[核价](test-cases.md#跨平台比价)、[计时与断网恢复](test-plan.md#非功能验收) | 报价不足时按有效平台数展示，模拟数据仅用于验证规则。 |
+| v0.3 | [重复留用、退货、反馈回读](lesson-7-acceptance.md#v03-从购入到日常穿着) | 重试时复用原结果，防止重复入橱。退货同步更新衣物状态。 |
+
+**[测试分工计划](test-plan.md#范围与执行顺序)**
+
+- 唐正浩、臧真宇分别编写并运行服务端和客户端测试。
+- 方鹭洋设计验收用例，组织集成测试和缺陷复测。胡知鱼对照用户故事核验结果。
+
+[评审分工与风险预案](iteration-plan.md#分工与评审)　·　[返回页首](#dresswell-第七课详细设计与迭代计划)
+
+---
+
+**评审备查**　[设计文档合并记录](https://github.com/MXH814/DressWell/pull/169) · [架构决策 ADR](adr/README.md) · [架构图](server-architecture.md#逻辑业务模块划分edge-领域层与-nestjs-参考实现共用同一契约边界) · [数据库 ER 图](design/database-design.md) · [接口契约](api/openapi.yaml) · [部署图](server-architecture.md#1服务边界与实际部署架构)
