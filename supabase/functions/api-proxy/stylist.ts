@@ -106,8 +106,10 @@ export async function recognizeGarment(config: ModelConfig | undefined, asset: P
 export async function parseConditions(config: ModelConfig | undefined, phrase: string) {
   if (!config || !phrase.trim()) return null;
   const result = await ask(config,
-    '从穿搭要求提取场合与原话支持的约束，返回 {"occasion":"通勤","manualConditions":["下雨","需要步行"]}。' +
-      '示例仅说明格式。场合缺省用日常，条件最多 8 条，每项最多 60 字，保留否定词，不推测天气。无关输入返回 {}。', phrase);
+    '把用户的穿搭需求整理成 JSON，字段 occasion 是最主要的具体活动，manualConditions 是约束短语的字符串数组。' +
+      '先找原话中明确的活动名称，保留具体活动（例如面试、开会、毕业典礼），省去日期和学科修饰语。' +
+      '当参加活动同时需要通勤或步行时，活动是场合，出行方式放入条件。多轮修正以最后一次为准。' +
+      '只在完全没有场合信息时填日常。保留衣着风格、否定和出行要求，不推测天气。条件最多 8 条，每项最多 60 字。无关输入返回 {}。', phrase);
   if (!result || !text(result.occasion, 60) || !Array.isArray(result.manualConditions) ||
       result.manualConditions.length > 8 || !result.manualConditions.every(v => text(v, 60))) return null;
   return { occasion: result.occasion.trim(), manualConditions: [...new Set<string>(result.manualConditions.map(v => v.trim()))] };
