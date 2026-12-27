@@ -41,6 +41,7 @@ function Quotes({ prices, product }: { prices: Prices; product: Product }) {
         const spec = product.variants.find(v => v.variantId === offer.variantId);
         return <li key={offer.quoteId}>
           <Source offer={offer} /><span>标价 {money(offer.listPriceMinor)}</span>
+          <small>优惠 {money(offer.discountMinor)} · 运费 {money(offer.shippingMinor)}</small>
           <small>{spec ? spec.color + ' ' + spec.size : '规格待核实'} · {offer.reasons.join('、')}</small>
         </li>;
       })}</ul>

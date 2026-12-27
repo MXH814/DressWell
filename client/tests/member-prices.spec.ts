@@ -49,7 +49,7 @@ test('a member selects a match, checks price sources and clears obsolete results
     const { variantId, couponMode } = route.request().postDataJSON();
     if (variantId === 'grey') return ok(route, { ...result, variantId, couponMode, mode: 'no_valid_quotes',
       validPlatformCount: 0, validQuotes: [], excludedQuotes: [{ ...quote, payableMinor: null, verifiedAt: null,
-        listPriceMinor: null, exclusionReasons: ['variant_mismatch', 'expired', 'shipping_unverified', 'coupon_unverified'] }] });
+        listPriceMinor: null, discountMinor: 0, exclusionReasons: ['variant_mismatch', 'expired', 'source_unverified', 'price_unverified'] }] });
     const other = { ...quote, quoteId: 'b', shopName: '乙店', listPriceMinor: 15500, discountMinor: 0, payableMinor: 15500 };
     const validQuotes = couponMode === 'eligible_only' ? [quote, other] : [other, { ...quote, discountMinor: 0, payableMinor: 15900 }];
     return ok(route, { ...result, couponMode, validQuotes });
@@ -67,8 +67,9 @@ test('a member selects a match, checks price sources and clears obsolete results
   await page.getByText('灰色 M').click();
   await expect(page.getByText('暂无有效报价')).toBeVisible();
   await expect(prices).toHaveCount(0);
-  await expect(page.getByText(/已失效、运费待核实、用券资格待核实/)).toBeVisible();
+  await expect(page.getByText(/已失效、来源待核实、标价待核实/)).toBeVisible();
   await expect(page.getByText('标价 待核实')).toBeVisible();
+  await expect(page.getByText('优惠 ¥0 · 运费 ¥0')).toBeVisible();
   await page.getByLabel('款号').fill('未知');
   await expect(page.locator('details')).toHaveCount(0);
   await page.getByLabel('款号').press('Enter');
@@ -76,6 +77,55 @@ test('a member selects a match, checks price sources and clears obsolete results
   await expect(page.getByLabel('款号')).toHaveValue('未知');
   await page.getByText('返回试搭').click();
   await expect(page.getByText('个人搭配')).toBeVisible();
+});
+
+test('excluded quotes keep known shipping or discount without ranking another platform', async ({ page }) => {
+  await page.route('**/catalog/products?*', route => ok(route, { styleCode, total: 1, offset: 0, items: [product] }));
+  const excluded = { ...quote, platform: 'platform_b', payableMinor: null };
+  await page.route('**/price-comparisons', route => ok(route, { ...result, excludedQuotes: [
+    { ...excluded, quoteId: 'b', shopName: '乙店', shippingMinor: 800, discountMinor: null, exclusionReasons: ['coupon_unverified'] },
+    { ...excluded, quoteId: 'c', shopName: '丙店', shippingMinor: null, discountMinor: 1000, exclusionReasons: ['shipping_unverified'] },
+  ] }));
+  await openPrices(page);
+  await page.getByText('黑色 M').click();
+  await page.locator('summary').click();
+  const rows = page.locator('details li');
+  const shipping = rows.filter({ hasText: '乙店' });
+  const discount = rows.filter({ hasText: '丙店' });
+  await expect(shipping.getByText('优惠 待核实 · 运费 ¥8')).toBeVisible();
+  await expect(shipping).toContainText('用券资格待核实');
+  await expect(discount.getByText('优惠 ¥10 · 运费 待核实')).toBeVisible();
+  await expect(discount).toContainText('运费待核实');
+  await expect(page.getByText(/仅一个平台/)).toBeVisible();
+  await expect(page.locator('.payable strong')).toHaveText(['¥149']);
+  await expect(page.locator('details')).not.toContainText('到手价');
+});
+
+test('P06 keeps unknown costs out of ranking and shows zero discount when coupons are off', async ({ page }) => {
+  await page.route('**/catalog/products?*', route => ok(route, { styleCode, total: 1, offset: 0, items: [product] }));
+  await page.route('**/price-comparisons', route => {
+    const { couponMode } = route.request().postDataJSON();
+    const coupons = couponMode === 'eligible_only';
+    const low = { ...quote, quoteId: 'b', platform: 'platform_b', shopName: '乙店', listPriceMinor: 13900,
+      shippingMinor: null, discountMinor: coupons ? null : 0, payableMinor: null,
+      exclusionReasons: coupons ? ['shipping_unverified', 'coupon_unverified'] : ['shipping_unverified'] };
+    const valid = coupons ? quote : { ...quote, discountMinor: 0, payableMinor: 15900 };
+    return ok(route, { ...result, couponMode, validQuotes: [valid], excludedQuotes: [low] });
+  });
+  await openPrices(page);
+  await page.getByText('黑色 M').click();
+  await page.locator('summary').click();
+  const row = page.locator('details li');
+  await expect(row).toContainText('标价 ¥139');
+  await expect(row).toContainText('优惠 待核实 · 运费 待核实');
+  await expect(row).toContainText('运费待核实、用券资格待核实');
+  await expect(page.locator('.payable strong')).toHaveText(['¥149']);
+  await page.getByLabel('计算可用券').uncheck();
+  await expect(page.locator('.payable strong')).toHaveText(['¥159']);
+  await page.locator('summary').click();
+  await expect(row.getByText('优惠 ¥0 · 运费 待核实')).toBeVisible();
+  await expect(row.getByText('黑色 M · 运费待核实', { exact: true })).toBeVisible();
+  await expect(row).not.toContainText('用券资格待核实');
 });
 
 test('refresh rejects stale prices and never falls back to local samples on failure or expiry', async ({ page }) => {

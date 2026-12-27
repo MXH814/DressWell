@@ -94,7 +94,9 @@ export async function getPrices(token: string, variantId: string, coupons: boole
   });
   const excluded = excludedQuotes.map((row: ResponseQuote) => {
     if (!validSource(row) || !row.exclusionReasons.length || row.payableMinor !== null ||
-        (row.listPriceMinor !== null && !amount(row.listPriceMinor))) throw invalid;
+        ![row.listPriceMinor, row.discountMinor, row.shippingMinor].every(value => value === null || amount(value))) {
+      throw invalid;
+    }
     const labels = row.exclusionReasons.map(reason => Object.hasOwn(reasons, reason) ? reasons[reason] : '待核实');
     return { ...row, reasons: [...new Set(labels)] };
   });
