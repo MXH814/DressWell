@@ -1,7 +1,7 @@
 import { ArrowLeftRight, ChartNoAxesColumn, ChevronRight, LockKeyhole, Shirt, SlidersHorizontal } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { DisplayForm } from './Mannequin';
-import { ApiError, privateImageUrl, startSession, suggest, withSession } from './previewApi';
+import { ApiError, parseConditions, privateImageUrl, startSession, suggest, withSession } from './previewApi';
 import type { Conditions, Session, Slot, Suggestion } from './previewApi';
 import { Wardrobe } from './Wardrobe';
 import { PriceComparison } from './PriceComparison';
@@ -31,6 +31,9 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
   const [pricing, setPricing] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [conditions, setConditions] = useState(daily);
+  const [phrase, setPhrase] = useState('');
+  const [occasionDraft, setOccasionDraft] = useState('');
+  const [notesDraft, setNotesDraft] = useState('');
   const [editing, setEditing] = useState(false);
   const [outfit, setOutfit] = useState(empty);
   const [busy, setBusy] = useState(false);
@@ -44,6 +47,9 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
   const shoeNotice = shoeGap ? shoeGap.reason || '暂无可用鞋履。' : '';
 
   function expire(reason = '会话已结束，请重新登录。') {
+    setPhrase('');
+    setOccasionDraft('');
+    setNotesDraft('');
     setSession(null);
     setOutfit(empty);
     setConditions(daily);
@@ -53,7 +59,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     setMessage(reason);
   }
 
-  async function load(login?: { email: string; password: string }, generate?: Conditions) {
+  async function load(login?: { email: string; password: string }, generate?: Conditions, useAI = false) {
     if (busy) return;
     setBusy(true);
     setMessage('');
@@ -64,7 +70,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
       setSession(active);
       const requested = generate ?? conditions;
       const current = !login && !generate && shoe ? slots : undefined;
-      const result = await withSession(active, setSession, token => suggest(token, requested, current));
+      const result = await withSession(active, setSession, token => suggest(token, requested, current, useAI));
       // A shoe swap only recalculates the shoe gap. A full generation replaces all gaps.
       const retained = current ? missing.filter(gap =>
         gap.position !== 'shoes' && !result.missing.some(next => next.position === gap.position)
@@ -72,6 +78,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
       setOutfit({ ...result, missing: [...retained, ...result.missing] });
       setConditions(requested);
       setEditing(false);
+      setPhrase('');
       const next = result.slots.find(s => s.position === 'shoes');
       if (result.missing.some(m => m.position === 'shoes')) return;
       if (current && next) setMessage('已换上' + next.snapshot.title + '。');
@@ -92,6 +99,30 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     void load({ email: String(form.get('email')).trim(), password: String(form.get('password')) });
   }
 
+  function editConditions() {
+    setPhrase('');
+    setOccasionDraft(conditions.occasion);
+    setNotesDraft(conditions.manualConditions.join('\n'));
+    setMessage('');
+    setEditing(true);
+  }
+
+  async function interpret() {
+    if (!session || busy || !phrase.trim()) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const parsed = await withSession(session, setSession, token => parseConditions(token, phrase.trim()));
+      setOccasionDraft(parsed.occasion);
+      setNotesDraft(parsed.manualConditions.join('\n'));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return expire();
+      setMessage('未能提取条件，可修改原话或手填。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -101,7 +132,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     if (manualConditions.length > 8 || manualConditions.some(line => [...line].length > 60)) {
       return setMessage('最多填写 8 条条件，每条最多 60 个字。');
     }
-    void load(undefined, { occasion, manualConditions });
+    void load(undefined, { occasion, manualConditions }, form.has('useAI'));
   }
 
   if (session && pricing) {
@@ -139,16 +170,27 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
         <button className="text-button" type="button" disabled={busy}
           onClick={() => { setRegister(!register); setMessage(''); }}>{register ? '返回登录' : '注册账号'}</button>
       </form> : editing ? <form key="conditions" onSubmit={generate}>
-        <label>场合<input name="occasion" defaultValue={conditions.occasion} placeholder="例如 通勤" disabled={busy} /></label>
+        <div className="phrase">
+          <input aria-label="穿搭需求" value={phrase} maxLength={300} disabled={busy}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void interpret();
+              }
+            }} placeholder="明天上班要走路，可能下雨" onChange={e => setPhrase(e.target.value)} />
+          <button type="button" disabled={busy || !phrase.trim()} onClick={interpret}>AI 提取条件</button>
+        </div>
+        <label>场合<input name="occasion" value={occasionDraft} onChange={e => setOccasionDraft(e.target.value)} placeholder="例如 通勤" disabled={busy} /></label>
         <label>手填条件（每行一条）
-          <textarea name="conditions" defaultValue={conditions.manualConditions.join('\n')} rows={4}
+          <textarea name="conditions" value={notesDraft} onChange={e => setNotesDraft(e.target.value)} rows={3}
             placeholder={'下雨\n需要步行'} disabled={busy} />
         </label>
+        <label className="ai-opt-in"><input type="checkbox" name="useAI" disabled={busy} />AI 选搭并说明理由</label>
         <button className="swap" disabled={busy}>生成搭配</button>
         <button type="button" className="text-button" disabled={busy}
           onClick={() => { setEditing(false); setMessage(''); }}>取消</button>
       </form> : <>
-        <button className="conditions" disabled={busy} onClick={() => { setEditing(true); setMessage(''); }}>
+        <button className="conditions" disabled={busy} onClick={editConditions}>
           <span>{[conditions.occasion, ...conditions.manualConditions].join(' · ')}</span>
           <strong><SlidersHorizontal />调整条件</strong>
         </button>
@@ -157,6 +199,8 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
           {missing.filter(gap => gap.position !== 'shoes').map((gap, index) => <p className="gap" key={index}>
             {gap.reason || (labels[gap.position] || gap.position) + '暂无可用单品'}
           </p>)}
+          {outfit.strategy === 'ai' && <p className="style-note">AI 建议 · {outfit.aiReason}</p>}
+          {outfit.strategy === 'rules' && <p>AI 暂无建议，已按衣橱规则搭配。</p>}
           {notices.map((reason, index) => <p key={index}>{reason}</p>)}
           {!!slots.length && <ul className="garments" aria-label="当前搭配">{slots.map(slot =>
             <li key={slot.position}>

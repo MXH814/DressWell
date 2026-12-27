@@ -215,6 +215,18 @@ export const OPENAPI_CONTRACT = {
         "other"
       ]
     },
+    "GarmentRecognitionInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assetId"
+      ],
+      "properties": {
+        "assetId": {
+          "$ref": "#/components/schemas/Id"
+        }
+      }
+    },
     "GarmentText": {
       "type": "string",
       "minLength": 1,
@@ -432,6 +444,9 @@ export const OPENAPI_CONTRACT = {
         ]
       },
       "properties": {
+        "useAI": {
+          "type": "boolean"
+        },
         "occasion": {
           "$ref": "#/components/schemas/Occasion"
         },
@@ -607,6 +622,20 @@ export const OPENAPI_CONTRACT = {
         "mapping": {
           "wardrobe": "#/components/schemas/OwnSlotSource",
           "candidate": "#/components/schemas/CandidateSlotSource"
+        }
+      }
+    },
+    "StylingConditionsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
         }
       }
     },
@@ -840,6 +869,17 @@ export const OPENAPI_CONTRACT = {
       }
     },
     {
+      "operation": "recognizeGarment",
+      "method": "POST",
+      "path": "/wardrobe/recognitions",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": {
+        "$ref": "#/components/schemas/GarmentRecognitionInput"
+      }
+    },
+    {
       "operation": "listWardrobeItems",
       "method": "GET",
       "path": "/wardrobe/items",
@@ -989,6 +1029,17 @@ export const OPENAPI_CONTRACT = {
       ],
       "bodySchema": {
         "$ref": "#/components/schemas/Measurements"
+      }
+    },
+    {
+      "operation": "parseStylingConditions",
+      "method": "POST",
+      "path": "/outfits/conditions",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": {
+        "$ref": "#/components/schemas/StylingConditionsInput"
       }
     },
     {

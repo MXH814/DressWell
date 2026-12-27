@@ -35,12 +35,12 @@ const readSeconds = 600;
 export class Storage {
   constructor(private readonly db: Db) {}
 
-  private async request(path: string, body?: object) {
+  private async request(path: string, body?: object, full = false) {
     const res = await fetch(config.supabase + '/storage/v1' + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         Authorization: 'Bearer ' + config.service, apikey: config.service,
-        ...(body ? { 'Content-Type': 'application/json' } : { Range: 'bytes=0-31' }),
+        ...(body ? { 'Content-Type': 'application/json' } : full ? {} : { Range: 'bytes=0-31' }),
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(5000), redirect: 'error',
@@ -78,6 +78,11 @@ export class Storage {
         expiresAt: new Date(exp * 1000).toISOString(),
       },
     };
+  }
+
+  readPhoto(asset: ImageAsset, actor: Actor) {
+    if (!asset.objectKey.startsWith('users/' + actor.authUserId + '/')) unavailable();
+    return this.request('/object/authenticated/' + config.bucket + '/' + asset.objectKey, undefined, true);
   }
 
   async confirm(asset: ImageAsset, actor: Actor) {

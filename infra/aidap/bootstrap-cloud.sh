@@ -292,7 +292,8 @@ aidap_cli ai-gateway quota set-default \
   --image-limit 200 \
   "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
 
-AI_GW_KEY="${AIDAP_AI_GATEWAY_API_KEY:-$SUPABASE_SERVICE_ROLE_KEY}"
+# Model requests must never inherit the database administrator credential.
+AI_GW_KEY="${AIDAP_AI_GATEWAY_API_KEY:-}"
 export VISION_PROVIDER="${VISION_PROVIDER:-aidap_ai_gateway}"
 export VISION_MODEL_BASE_URL="${VISION_MODEL_BASE_URL:-${SUPABASE_URL}/v1}"
 export VISION_MODEL_NAME="${VISION_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
@@ -391,7 +392,7 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
 elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
   echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
 elif [[ "$DEPLOY_MODE" == full ]]; then
-  echo "  Pure AIDAP Edge mode active: 35 client API endpoints + product-pool run natively in AIDAP api-proxy."
+  echo "  Pure AIDAP Edge mode active: 37 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else
   echo "  Infrastructure only: no API workspace in this checkout."
 fi
@@ -416,6 +417,10 @@ pairs = {
     "MAINTENANCE_API_TOKEN": os.environ.get("MAINTENANCE_API_TOKEN", ""),
     "NODE_ENV": "production",
 }
+for model in ("CHAT", "VISION"):
+    for field in ("BASE_URL", "NAME", "API_KEY"):
+        key = f"{model}_MODEL_{field}"
+        pairs[key] = os.environ.get(key, "")
 with open(target, "w", encoding="utf-8") as f:
     for k, v in pairs.items():
         if v is not None:

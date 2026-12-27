@@ -1,7 +1,7 @@
 import type { Tx } from '../db';
 import type { Schema } from '../http/contract';
 import { invalid } from '../http/errors';
-import { lockedSlot, physicalId, Position, resolveSlots, stylingFields, StylingItem, wardrobeSlot } from './slots';
+import { lockedSlot, physicalId, Position, resolveSlots, Slot, stylingFields, StylingItem, wardrobeSlot } from './slots';
 
 const labels: Record<Position, string> = {
   top: '上装', bottom: '下装', dress: '连衣裙', shoes: '鞋履', outerwear: '外套', accessory: '配饰',
@@ -17,9 +17,9 @@ function rank(item: StylingItem, input: Schema['OutfitSuggestionInput']) {
   return { item, score, matches, occasion };
 }
 
-export async function suggest(
+export async function suggestionContext(
   tx: Tx, userId: string, input: Schema['OutfitSuggestionInput'],
-): Promise<Schema['OutfitSuggestion']> {
+) {
   const slots = await resolveSlots(tx, userId, input.slots ?? []);
   const target = input.replacePosition;
   const current = slots.find(s => s.position === target);
@@ -32,6 +32,14 @@ export async function suggest(
     where: { userId, status: 'active', wearability: 'wearable', category: target ?? { not: 'other' }, id: { notIn: used } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   });
+  return { items, slots };
+}
+
+export function buildSuggestion(
+  slots: Slot[], items: StylingItem[], input: Schema['OutfitSuggestionInput'],
+): Schema['OutfitSuggestion'] {
+  const target = input.replacePosition;
+  const current = target ? slots.find(s => s.position === target) : undefined;
   const ranked = items.map(item => rank(item, input)).sort((a, b) => b.score - a.score);
   const best = (position: Position) => ranked.find(r => r.item.category === position);
   const reasons: string[] = [];
