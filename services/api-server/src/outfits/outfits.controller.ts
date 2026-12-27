@@ -5,7 +5,9 @@ import { Db, page, paged, Tx } from '../db';
 import { Api, Call, Input, Schema } from '../http/contract';
 import { found, invalid, Problem } from '../http/errors';
 import { lockedSlot, resolveSlots, Slot, slotRelations, sourceFields, storedSlot, uniqueItems } from './slots';
-import { suggest } from './suggestions';
+import { buildSuggestion, suggestionContext } from './suggestions';
+import { chooseOutfit, parseConditions } from '../stylist.generated';
+import { config } from '../config';
 
 function summary(row: Outfit, assets: (string | null)[]): Schema['OutfitSummary'] {
   const previews = assets.flatMap(id => id ? [imageRef(id)!] : []).slice(0, 3);
@@ -37,9 +39,20 @@ function feedbackView(row: TryOnFeedback): Schema['Feedback'] {
 export class OutfitsController {
   constructor(private readonly db: Db) {}
 
+  @Api('parseStylingConditions')
+  async parse(@Input() { body }: Call<'parseStylingConditions'>) {
+    if (!body.text.trim()) invalid('text', '请描述穿搭需求。');
+    return { conditions: await parseConditions(config.chat, body.text) };
+  }
+
   @Api('suggestOutfit')
-  preview(@Input() { actor, body }: Call<'suggestOutfit'>) {
-    return this.db.$transaction(tx => suggest(tx, actor.userId, body), { isolationLevel: 'RepeatableRead' });
+  async preview(@Input() { actor, body }: Call<'suggestOutfit'>) {
+    const { slots, items } = await this.db.$transaction(tx => suggestionContext(tx, actor.userId, body),
+      { isolationLevel: 'RepeatableRead' });
+    if (!body.useAI) return buildSuggestion(slots, items, body);
+    // Model latency must not hold a database transaction or change a locked draft.
+    const model = slots.length || body.replacePosition ? undefined : config.chat;
+    return chooseOutfit(model, body, items, candidates => buildSuggestion([...slots], candidates, body));
   }
 
   @Api('saveOutfit')

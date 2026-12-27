@@ -1,3 +1,4 @@
+import { modelConfig } from "./stylist.ts";
 import { type EdgeEnv, handleClientApi } from "./client-api.ts";
 import { ApiProblem } from "./domain.ts";
 import { handlePool, PoolError, poolPath } from "./product-pool.ts";
@@ -132,6 +133,8 @@ function readEnv(): EdgeEnv {
       ? "acceptance_fixture"
       : "verified_snapshot";
   return {
+    vision: modelConfig(name => Deno.env.get(name), "VISION"),
+    chat: modelConfig(name => Deno.env.get(name), "CHAT"),
     supabaseUrl,
     anonKey,
     serviceRoleKey,

@@ -12,6 +12,8 @@ import {
 import { PUBLIC_EXAMPLES } from "./examples.generated.ts";
 import { type Actor, EdgeStorage, type StorageAsset } from "./storage.ts";
 
+import { chooseOutfit, type ModelConfig, parseConditions, recognizeGarment } from "./stylist.ts";
+
 interface RpcEnvelope {
   ok: boolean;
   data?: unknown;
@@ -22,6 +24,8 @@ interface RpcEnvelope {
 }
 
 export interface EdgeEnv {
+  vision?: ModelConfig;
+  chat?: ModelConfig;
   supabaseUrl: string;
   anonKey: string;
   serviceRoleKey: string;
@@ -548,16 +552,40 @@ export async function handleClientApi(
       };
       break;
 
+    case "recognizeGarment": {
+      const asset = await rpcCall<StorageAsset>(env, "getAssetForUpload", actor!, {
+        path: { assetId: body.assetId },
+      });
+      if (asset.bucketName !== env.userPhotosBucket || asset.sourceType !== "wardrobe_photo") {
+        throw new ApiProblem(404, "RESOURCE_NOT_FOUND", "资源不存在或不可访问。");
+      }
+      if (asset.uploadStatus !== "uploaded") {
+        throw new ApiProblem(409, "UPLOAD_NOT_COMPLETE", "请先完成图片上传。");
+      }
+      data = { garment: await recognizeGarment(env.vision, asset, () => storage.readPhoto(asset, actor!)) };
+      break;
+    }
+
+    case "parseStylingConditions": {
+      const phrase = (body.text as string).trim();
+      if (!phrase) throw new ApiProblem(400, "VALIDATION_ERROR", "请描述穿搭需求。");
+      data = { conditions: await parseConditions(env.chat, phrase) };
+      break;
+    }
+
     case "suggestOutfit": {
       const ctx = await rpcCall<{
         slots: Array<Record<string, unknown>>;
         candidates: StylingItem[];
       }>(env, "suggestOutfitContext", actor!, { body });
-      data = buildOutfitSuggestion(ctx.slots, ctx.candidates, {
+      const input = {
         occasion: body.occasion as string,
         manualConditions: body.manualConditions as string[],
         replacePosition: body.replacePosition as string | undefined,
-      });
+      };
+      const build = (items: StylingItem[]) => buildOutfitSuggestion([...ctx.slots], items, input);
+      const model = ctx.slots.length || input.replacePosition ? undefined : env.chat;
+      data = body.useAI ? await chooseOutfit(model, input, ctx.candidates, build) : build(ctx.candidates);
       break;
     }
 

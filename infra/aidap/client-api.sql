@@ -380,7 +380,7 @@ BEGIN
     END IF;
     RETURN public.dresswell_ok(jsonb_build_object(
       'id', v_asset.id, 'objectKey', v_asset."objectKey", 'mimeType', v_asset."mimeType",
-      'sizeBytes', v_asset."sizeBytes", 'uploadStatus', v_asset."uploadStatus", 'bucketName', v_asset."bucketName"
+      'sourceType', v_asset."sourceType", 'sizeBytes', v_asset."sizeBytes", 'uploadStatus', v_asset."uploadStatus", 'bucketName', v_asset."bucketName"
     ));
 
   ELSIF p_op = 'listWardrobeItems' THEN

@@ -7,7 +7,7 @@
     "prisma:generate": "prisma generate",
     "prisma:deploy": "prisma migrate deploy",
     "contract:generate": "openapi-typescript ../../docs/api/openapi.yaml --output src/http/openapi.d.ts",
-    "build": "npm run contract:generate && tsc && node copy-resources.mjs",
+    "build": "npm run contract:generate && node copy-resources.mjs && tsc",
     "start": "node dist/src/main.js",
     "catalog:sync": "node dist/src/catalog-sync.js",
     "test:api": "node --test --test-concurrency=1 test/*.test.mjs"

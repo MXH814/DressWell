@@ -301,6 +301,21 @@ paths:
           $ref: '#/components/responses/SignedImages'
         default:
           $ref: '#/components/responses/Error'
+  /wardrobe/recognitions:
+    post:
+      tags: [Wardrobe]
+      operationId: recognizeGarment
+      summary: 识别本人已上传的衣物照片
+      description: 仅成员主动使用，返回建议供修改。模型未配置、超时或结果不可用时返回空建议，保留手填入口。
+      x-release: v0.2
+      x-uc: [UC-04, UC-20]
+      requestBody:
+        $ref: '#/components/requestBodies/GarmentRecognition'
+      responses:
+        '200':
+          $ref: '#/components/responses/GarmentRecognition'
+        default:
+          $ref: '#/components/responses/Error'
   /wardrobe/items:
     get:
       tags: [Wardrobe]
@@ -399,6 +414,21 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Measurements'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits/conditions:
+    post:
+      tags: [Outfits]
+      operationId: parseStylingConditions
+      summary: 从自然语言提取待确认的穿搭条件
+      description: 仅成员主动使用，返回建议供修改。模型未配置、超时或结果不可用时返回空建议，保留手填入口。
+      x-release: v0.2
+      x-uc: [UC-15]
+      requestBody:
+        $ref: '#/components/requestBodies/StylingConditions'
+      responses:
+        '200':
+          $ref: '#/components/responses/StylingConditions'
         default:
           $ref: '#/components/responses/Error'
   /outfits/suggestions:
@@ -1171,6 +1201,43 @@ components:
       type: array
       maxItems: 8
       items: { type: string, minLength: 1, maxLength: 60 }
+    GarmentRecognitionInput:
+      type: object
+      additionalProperties: false
+      required: [assetId]
+      properties:
+        assetId: { $ref: '#/components/schemas/Id' }
+    GarmentRecognition:
+      type: object
+      required: [garment]
+      properties:
+        garment:
+          anyOf:
+            - type: 'null'
+            - type: object
+              required: [title, category, color]
+              properties:
+                title: { $ref: '#/components/schemas/GarmentText' }
+                category: { $ref: '#/components/schemas/GarmentCategory' }
+                color: { $ref: '#/components/schemas/GarmentText' }
+    StylingConditionsInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 300 }
+    StylingConditions:
+      type: object
+      required: [conditions]
+      properties:
+        conditions:
+          anyOf:
+            - type: 'null'
+            - type: object
+              required: [occasion, manualConditions]
+              properties:
+                occasion: { $ref: '#/components/schemas/Occasion' }
+                manualConditions: { $ref: '#/components/schemas/ManualConditions' }
     OutfitSuggestionInput:
       type: object
       additionalProperties: false
@@ -1178,6 +1245,9 @@ components:
       dependentRequired:
         replacePosition: [slots]
       properties:
+        useAI:
+          type: boolean
+          description: true 时允许模型在可穿组合中选择。默认 false，携带已有单品或指定替换位置时仍按规则计算。
         occasion: { $ref: '#/components/schemas/Occasion' }
         manualConditions: { $ref: '#/components/schemas/ManualConditions' }
         slots:
@@ -1190,6 +1260,8 @@ components:
       type: object
       required: [slots, reasons, missing]
       properties:
+        strategy: { type: string, enum: [rules, ai], description: 请求 AI 时标识实际使用的策略 }
+        aiReason: { type: string, minLength: 1, maxLength: 120, description: 模型给出的风格建议，独立于标签事实和缺项 }
         slots:
           type: array
           items: { $ref: '#/components/schemas/OutfitSlot' }
@@ -1717,6 +1789,24 @@ components:
                     unit: cm
                     basis: garment
                     form: flat_width
+    GarmentRecognition:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GarmentRecognitionInput'
+          examples:
+            sample:
+              value: { assetId: asset_shirt }
+    StylingConditions:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/StylingConditionsInput'
+          examples:
+            sample:
+              value: { text: 下雨天步行通勤 }
     OutfitSuggestion:
       required: true
       content:
@@ -1724,6 +1814,8 @@ components:
           schema:
             $ref: '#/components/schemas/OutfitSuggestionInput'
           examples:
+            styled:
+              value: { occasion: 通勤, manualConditions: [需要步行], useAI: true }
             generate:
               value:
                 occasion: 通勤
@@ -2332,6 +2424,44 @@ components:
                       basis: garment
                       form: flat_width
                 error: null
+    GarmentRecognition:
+      description: 识别本人已上传的衣物照片，失败时 garment 为 null
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GarmentRecognition'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { garment: { title: 白衬衫, color: 白色, category: top } }, error: null }
+            manual:
+              value: { success: true, requestId: req_example, data: { garment: null }, error: null }
+    StylingConditions:
+      description: 从自然语言提取待确认的穿搭条件，失败时 conditions 为 null
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StylingConditions'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { conditions: { occasion: 通勤, manualConditions: [下雨, 需要步行] } }, error: null }
+            manual:
+              value: { success: true, requestId: req_example, data: { conditions: null }, error: null }
     OutfitSuggestion:
       description: 建议组合及缺项
       headers:
@@ -2352,6 +2482,8 @@ components:
                 success: true
                 requestId: req_example
                 data:
+                  strategy: ai
+                  aiReason: 长袖衬衫和深色牛仔裤搭在一起，风格简洁。
                   slots:
                     - position: top
                       source:

@@ -1,7 +1,7 @@
 import { Pencil } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, privateImageUrl, withSession, type Session } from './previewApi';
-import { categories, listItems, saveItem, updateItem, type Draft, type Item } from './wardrobeApi';
+import { categories, listItems, recognizePhoto, saveItem, updateItem, type Draft, type Garment, type Item, type PhotoUpload } from './wardrobeApi';
 import './wardrobe.css';
 
 type Props = {
@@ -25,6 +25,10 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
   const [message, setMessage] = useState('');
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const existing = editing && editing !== 'new' ? editing : undefined;
+  const [photo, setPhoto] = useState<PhotoUpload>();
+  const [automatic, setAutomatic] = useState(false);
+  const [manual, setManual] = useState<Partial<Garment>>({});
+  const [detected, setDetected] = useState<Garment>();
   const pending = useRef<Draft | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const tagInput = useRef<HTMLInputElement>(null);
@@ -60,6 +64,10 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
 
   function open(item: Item | 'new' | null) {
     pending.current = null;
+    setPhoto(undefined);
+    setDetected(undefined);
+    setAutomatic(false);
+    setManual({});
     setEditing(item);
     setTags(item && item !== 'new' ? item.sceneTags ?? [] : []);
     setMessage('');
@@ -92,11 +100,23 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
     return next;
   }
 
+  function recognize(upload: PhotoUpload) {
+    if (!/^image\/(jpeg|png|webp)$/.test(upload.file.type) || upload.file.size > 5 * 1024 * 1024) {
+      return setMessage('识别支持 5 MB 以内的 JPEG、PNG 或 WebP，其他照片可手动登记。');
+    }
+    void run(token => recognizePhoto(token, upload), garment => {
+      if (!garment) return setMessage('暂时无法识别，请手动填写。');
+      setDetected(garment);
+      setMessage('已识别 · ' + garment.title + ' · ' + garment.color + ' · ' + categories[garment.category]);
+    });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const file = form.querySelector<HTMLInputElement>('input[type=file]')?.files?.[0];
+    const color = String(data.get('color')).trim();
+    const colorChange = color === (existing?.color ?? '') ? undefined : color || null;
     const title = String(data.get('title')).trim();
     const category = data.get('category') as Item['category'];
     if (existing && !title) return setMessage('请输入衣物名称。');
@@ -104,13 +124,11 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
     if (!selected) return;
     // An omitted field preserves existing tags. An empty array explicitly clears them.
     const sceneTags = sameTags(selected, existing?.sceneTags ?? []) ? undefined : selected;
-    if (existing && !file && sceneTags === undefined && existing.title === title && existing.category === category) return open(null);
+    if (existing && !photo && colorChange === undefined && sceneTags === undefined && existing.title === title && existing.category === category) return open(null);
     const prior = pending.current;
-    if (!prior || prior.photo !== file || prior.title !== title || prior.category !== category ||
+    if (!prior || prior.photo !== photo || prior.color !== colorChange || prior.title !== title || prior.category !== category ||
         !sameTags(prior.sceneTags, sceneTags)) {
-      pending.current = { title, category, sceneTags, photo: file, createKey: crypto.randomUUID(),
-        uploadKey: prior && prior.photo === file ? prior.uploadKey : crypto.randomUUID(),
-        assetId: prior?.photo === file ? prior?.assetId : undefined };
+      pending.current = { title, category, color: colorChange, sceneTags, photo, createKey: crypto.randomUUID() };
     }
     const draft = pending.current!;
     void run(token => saveItem(token, draft, existing), accept);
@@ -127,10 +145,28 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
       <h1>{editing ? (existing ? '编辑衣物' : '登记衣物') : '我的衣橱'}</h1>
       <p className="feedback" role="status">{busy ? '正在处理…' : message}</p>
       {editing ? <form onSubmit={submit}>
-        <label>类别<select name="category" defaultValue={existing?.category || 'top'} disabled={busy}>
+        <label className="ai-opt-in"><input type="checkbox" checked={automatic} disabled={busy}
+          onChange={e => {
+            setAutomatic(e.target.checked);
+            if (e.target.checked && photo) recognize(photo);
+          }} />选图后发送给 AI 自动识别</label>
+        <label>照片（选填）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy}
+          onChange={e => {
+            const file = e.target.files?.[0];
+            const upload = file && { file, key: crypto.randomUUID() };
+            setPhoto(upload);
+            setDetected(undefined);
+            setMessage('');
+            if (automatic && upload) recognize(upload);
+          }} /></label>
+        <label className="item-field">类别<select name="category" value={manual.category ?? detected?.category ?? existing?.category ?? 'top'} disabled={busy}
+          onChange={e => setManual({ ...manual, category: e.target.value as Item['category'] })}>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label>名称<input name="title" maxLength={80} defaultValue={existing?.title} placeholder="衣物名称" disabled={busy} /></label>
+        <label className="item-field">颜色<input name="color" maxLength={80} value={manual.color ?? detected?.color ?? existing?.color ?? ''}
+          onChange={e => setManual({ ...manual, color: e.target.value })} disabled={busy} /></label>
+        <label>名称<input name="title" maxLength={80} value={manual.title ?? detected?.title ?? existing?.title ?? ''}
+          onChange={e => setManual({ ...manual, title: e.target.value })} placeholder="衣物名称" disabled={busy} /></label>
         <div className="scene-tags">
           <label htmlFor="scene-tag">场合标签（选填）</label>
           <div className="tag-entry">
@@ -149,7 +185,6 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
               {tag} ×
             </button>)}</div>}
         </div>
-        <label>照片（选填）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy} /></label>
         <button className="swap" disabled={busy}>保存衣物</button>
       </form> : <>
         {loaded && items.length === 0 && <p className="hint">还没有衣物</p>}
@@ -160,7 +195,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
             {image ? <img src={image} alt="" referrerPolicy="no-referrer" /> :
               <span className="swatch">{categories[item.category]}</span>}
             <button className="edit-item" disabled={busy} onClick={() => open(item)}>
-              <strong>{item.title}</strong><small>{categories[item.category]}</small>
+              <strong>{item.title}</strong><small>{categories[item.category]}{item.color && ' · ' + item.color}</small>
               <Pencil aria-label="编辑" />
               {!!item.sceneTags?.length && <small className="tag-summary">{item.sceneTags.join(' · ')}</small>}
             </button>
