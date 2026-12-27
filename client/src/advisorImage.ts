@@ -1,3 +1,5 @@
+import manifest from '../.advisor/manifest';
+import { readAsset } from './advisorAssets';
 import type { ImageEmbedder } from '@mediapipe/tasks-vision';
 
 export type Box = [number, number, number, number];
@@ -6,12 +8,27 @@ let model: Promise<ImageEmbedder> | undefined;
 
 async function createModel() {
   const { ImageEmbedder, FilesetResolver } = await import('@mediapipe/tasks-vision');
-  const root = new URL(import.meta.env.BASE_URL + 'advisor-model', location.origin).href;
-  const files = await FilesetResolver.forVisionTasks(root);
-  return ImageEmbedder.createFromOptions(files, {
-    baseOptions: { modelAssetPath: root + '/mobilenet_v3_small.tflite' },
-    runningMode: 'IMAGE', l2Normalize: true,
-  });
+  const simd = await FilesetResolver.isSimdSupported();
+  const [loader, wasm, modelAssetBuffer] = await Promise.all([
+    readAsset(simd ? manifest.simdLoader : manifest.basicLoader),
+    readAsset(simd ? manifest.simdWasm : manifest.basicWasm),
+    readAsset(manifest.model),
+  ]);
+  const wasmLoaderPath = URL.createObjectURL(new Blob([loader], { type: 'text/javascript' }));
+  const wasmBinaryPath = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
+  try {
+    return await ImageEmbedder.createFromOptions({ wasmLoaderPath, wasmBinaryPath }, {
+      baseOptions: { modelAssetBuffer }, runningMode: 'IMAGE', l2Normalize: true,
+    });
+  } finally {
+    URL.revokeObjectURL(wasmLoaderPath);
+    URL.revokeObjectURL(wasmBinaryPath);
+  }
+}
+
+export function prepareImageSearch() {
+  model ??= createModel().catch(error => { model = undefined; throw error; });
+  return model;
 }
 
 // Same normalized coordinates and minimum subject size as the old
@@ -32,12 +49,11 @@ export async function embedSubject(image: HTMLImageElement, box: Box) {
   if (!context) throw Error('浏览器无法处理此图片。');
   context.drawImage(image, image.naturalWidth * x, image.naturalHeight * y, width, height, 0, 0, canvas.width, canvas.height);
   try {
-    model ??= createModel();
-    const vector = (await model).embed(canvas).embeddings[0]?.floatEmbedding;
+    const vector = (await prepareImageSearch()).embed(canvas).embeddings[0]?.floatEmbedding;
     if (!vector || vector.length !== 1024 || Math.abs(Math.hypot(...vector) - 1) > 0.001) throw Error();
     return { box, vector, model: 'mobilenet-v3-small-1' };
   } catch {
     model = undefined;
-    throw Error('本机图片模型未能加载，请刷新后重试，或移除照片继续文字搜索。');
+    throw Error('图片模型加载失败，照片和选框已保留。请再点搜款，或移除照片继续文字搜索。');
   }
 }

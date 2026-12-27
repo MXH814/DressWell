@@ -143,6 +143,13 @@ if [[ -n "${CLIENT_DIR:-}" ]]; then
   cp "$root/supabase/functions/api-proxy/search.ts" "$scratch/supabase/functions/api-proxy/"
   cp -R "$CLIENT_DIR"/{package.json,package-lock.json,index.html,src,tsconfig.json} "$scratch/client/"
   (cd "$scratch/client" && npm ci --no-audit --no-fund --prefer-offline)
+  if [[ -f "$CLIENT_DIR/scripts/prepare-advisor.mjs" ]]; then
+    mkdir -p "$scratch/client/scripts"
+    cp "$CLIENT_DIR/scripts/prepare-advisor.mjs" "$scratch/client/scripts/"
+    model="$CLIENT_DIR/.advisor/mobilenet_v3_small.tflite"
+    [[ -f "$model" ]] || model=""
+    node "$scratch/client/scripts/prepare-advisor.mjs" "$model"
+  fi
   CLIENT_DIR="$scratch/client" node services/api-server/test/preview.mjs
 fi
 if [[ "$mode" == --serve ]]; then

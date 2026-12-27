@@ -49,7 +49,8 @@ export function apiUrl(path: string, configured: string = import.meta.env?.VITE_
 }
 
 export async function request(path: string, body: unknown, token?: string, method = 'POST', key?: string) {
-  const response = await fetch(apiUrl(path), {
+  const url = apiUrl(path);
+  const send = () => fetch(url, {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
@@ -60,6 +61,11 @@ export async function request(path: string, body: unknown, token?: string, metho
     cache: 'no-store',
     redirect: 'error',
     signal: AbortSignal.timeout(path === 'wardrobe/recognitions' ? 22000 : 16000),
+  });
+  // Retry only an interrupted read. Write retries require a deliberate user action.
+  const response = await send().catch(error => {
+    if (method !== 'GET' || !(error instanceof TypeError)) throw error;
+    return send();
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true || !result.data) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Camera, RotateCcw, Search, X } from 'lucide-react';
 import { ApiError, request, withSession, type Session, type Slot } from './previewApi';
 import { explain, label, money, publicUrl, type Listing, type Snapshot } from './advisor';
-import { embedSubject, fullFrame } from './advisorImage';
+import { embedSubject, fullFrame, prepareImageSearch } from './advisorImage';
 import { AdvisorFitting, type Execute } from './AdvisorFitting';
 import { AdvisorPhoto } from './AdvisorPhoto';
 import './advisor.css';
@@ -44,7 +44,11 @@ export default function ProductAdvisor({ session, onRefresh, onExpired, onBack, 
     try { return sessionStorage.getItem(historyKey); } catch { return null; }
   });
   const compare = useRef<HTMLElement>(null);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  useEffect(() => {
+    if (!url) return;
+    void prepareImageSearch().catch(() => { /* Submit will retry with the same crop. */ });
+    return () => URL.revokeObjectURL(url);
+  }, [url]);
 
   const execute: Execute = async task => {
     if (busy) return;

@@ -14,7 +14,7 @@
         try {
           const key = 'dresswell:retries:' + new URL(script.src).pathname;
           const count = Number(sessionStorage.getItem(key));
-          if (count >= 2) return;
+          if (count >= 4) return;
           sessionStorage.setItem(key, String(count + 1));
           setTimeout(function () {
             if (document.getElementById('root')?.firstElementChild?.tagName === 'NOSCRIPT') location.reload();

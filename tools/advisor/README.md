@@ -4,7 +4,7 @@
 
 ## 本地复现
 
-1. 在客户端执行 `npm ci` 和 `npm run advisor:prepare`。脚本校验 [MediaPipe MobileNet V3 Small](https://developers.google.com/edge/mediapipe/solutions/vision/image_embedder) 的固定版本和 SHA-256，把模型和随 npm 包安装的 WASM 放到同源静态目录。离线时可用 `npm run advisor:prepare -- /path/to/mobilenet_v3_small.tflite`。浏览器需要支持 WebAssembly。开发与构建会自动准备和校验模型，已有本机缓存时直接复用。建库需单独执行，不随构建下载商品图片。
+1. 在客户端执行 `npm ci` 和 `npm run advisor:prepare`。脚本校验 [MediaPipe MobileNet V3 Small](https://developers.google.com/edge/mediapipe/solutions/vision/image_embedder) 的固定版本和 SHA-256，把模型和随 npm 包安装的 WASM 放到同源静态目录。离线时可用 `npm run advisor:prepare -- /path/to/mobilenet_v3_small.tflite`。请使用 HTTPS 或本机 localhost，浏览器需支持 WebAssembly、Web Crypto 和 DecompressionStream。脚本把模型和运行文件压缩并切成至多 96 KiB 的分块，选图后按需加载，失败时只重试未取全的分块，在本机核对完整文件的摘要后再运行。开发与构建会自动准备和校验模型，已有本机缓存时直接复用。建库需单独执行，不随构建下载商品图片。
 2. 在仓库根目录运行 `npm ci` 及 `bash services/api-server/test/run-local.sh --serve`。独立实例准备好后，脚本会打印一次性账号文件路径。同级 `local.env` 中的 `DB_URL` 是本次本机测试库连接。不要使用云端或开发者环境文件。
 3. 在根目录另开终端，用 Python 3.11 在仓库外安装工具。只处理获准使用的公开商品图。工具不接受任意站点，不带 Cookie、不跟随跳转，不写原图，除非显式指定 `--example` 保存首张原图供召回测试。
 
