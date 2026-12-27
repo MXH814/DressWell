@@ -1,5 +1,6 @@
+import { Pencil } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, withSession, type Session } from './previewApi';
+import { ApiError, privateImageUrl, withSession, type Session } from './previewApi';
 import { categories, listItems, saveItem, updateItem, type Draft, type Item } from './wardrobeApi';
 import './wardrobe.css';
 
@@ -129,11 +130,11 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
         <label>类别<select name="category" defaultValue={existing?.category || 'top'} disabled={busy}>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label>名称<input name="title" maxLength={80} defaultValue={existing?.title} placeholder="例如 灰色羊毛外套" disabled={busy} /></label>
+        <label>名称<input name="title" maxLength={80} defaultValue={existing?.title} placeholder="衣物名称" disabled={busy} /></label>
         <div className="scene-tags">
           <label htmlFor="scene-tag">场合标签（选填）</label>
           <div className="tag-entry">
-            <input id="scene-tag" ref={tagInput} placeholder="例如 下雨，每次填一个" disabled={busy}
+            <input id="scene-tag" ref={tagInput} placeholder="通勤" disabled={busy}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                   event.preventDefault();
@@ -151,14 +152,16 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
         <label>照片（选填）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy} /></label>
         <button className="swap" disabled={busy}>保存衣物</button>
       </form> : <>
-        {loaded && items.length === 0 && <p className="hint">还没有衣物，先登记一件吧。</p>}
+        {loaded && items.length === 0 && <p className="hint">还没有衣物</p>}
         <ul className="rack">{items.map(item => {
           const available = item.wearability === 'wearable';
+          const image = privateImageUrl(item.image?.signedUrl);
           return <li key={item.itemId}>
-            {item.image?.signedUrl ? <img src={item.image.signedUrl} alt="" referrerPolicy="no-referrer" /> :
+            {image ? <img src={image} alt="" referrerPolicy="no-referrer" /> :
               <span className="swatch">{categories[item.category]}</span>}
             <button className="edit-item" disabled={busy} onClick={() => open(item)}>
-              <strong>{item.title}</strong><small>{categories[item.category]} · 编辑</small>
+              <strong>{item.title}</strong><small>{categories[item.category]}</small>
+              <Pencil aria-label="编辑" />
               {!!item.sceneTags?.length && <small className="tag-summary">{item.sceneTags.join(' · ')}</small>}
             </button>
             {item.wearability === 'returned' ? <small>已退货</small> :

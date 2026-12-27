@@ -87,7 +87,7 @@ test('registers with a photo, retries safely and edits the category', async ({ p
   await page.getByText('短夹克', { exact: true }).click();
   await page.getByLabel('类别').selectOption('top');
   await save.click();
-  await expect(page.getByText('上装 · 编辑')).toBeVisible();
+  await expect(page.getByRole('button', { name: /短夹克.*上装/ })).toBeVisible();
   expect(uploads).toBe(2);
   expect(writes).toBe(2);
 });

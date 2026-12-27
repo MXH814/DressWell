@@ -69,16 +69,31 @@ export async function request(path: string, body: unknown, token?: string, metho
   return result.data;
 }
 
-export async function startSession(credentials: { email: string; password: string } | { refreshToken: string }): Promise<Session> {
-  const result = await request('auth/' + ('email' in credentials ? 'login' : 'refresh'), credentials);
+export async function startSession(credentials: { email: string; password: string } | { refreshToken: string },
+  action: 'login' | 'register' = 'login'): Promise<Session> {
+  const result = await request('auth/' + ('email' in credentials ? action : 'refresh'), credentials);
   const { user, confirmationRequired, tokenType, expiresIn, accessToken, refreshToken } = result;
-  if (confirmationRequired === true) throw new Error('请先完成邮箱确认，再登录。');
+  if (confirmationRequired === true) throw new ApiError(403, 'CONFIRMATION_REQUIRED', '请先完成邮箱确认，再登录。');
   if (user?.role !== 'member') throw new Error('请使用成员账号登录个人衣橱。');
   if (confirmationRequired !== false || tokenType !== 'Bearer' || !Number.isInteger(expiresIn) || expiresIn < 1 ||
       typeof user.userId !== 'string' || !user.userId.trim() ||
       typeof accessToken !== 'string' || !accessToken.trim() ||
       typeof refreshToken !== 'string' || !refreshToken.trim()) throw new Error('登录信息无效，请重新登录。');
   return { userId: user.userId, accessToken, refreshToken };
+}
+
+export function privateImageUrl(value?: string | null): string | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value, location.origin);
+    if (url.username || url.password) return;
+    if (url.protocol === 'https:' || url.origin === location.origin && url.protocol === 'http:') return url.href;
+    const storage = import.meta.env.VITE_LOCAL_STORAGE_ORIGIN || 'http://127.0.0.1:55221';
+    if (location.hostname === '127.0.0.1' && url.hostname === '127.0.0.1' && url.origin === storage &&
+        url.pathname.startsWith('/storage/v1/object/sign/')) return url.href;
+  } catch {
+    return;
+  }
 }
 
 function validImage(image: Slot['image']) {

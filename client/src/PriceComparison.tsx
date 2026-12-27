@@ -26,14 +26,17 @@ function Quotes({ prices, product }: { prices: Prices; product: Product }) {
   const { valid, excluded, platformCount } = prices;
   return <div aria-live="polite">
     <p className="mode">{platformCount > 1 ? '跨平台比价 · ' + platformCount + ' 个平台' :
-      platformCount === 1 ? '平台内比价 · 仅一个平台有有效报价，暂无跨平台比较' : '暂无有效报价'}</p>
+      platformCount === 1 ? '平台内比价 · 仅一个平台' : '暂无有效报价'}</p>
     <ol aria-label="有效报价">
-      {valid.map(offer => <li key={offer.quoteId}>
-        <Source offer={offer} />
-        <div className="payable"><small>{offer === valid[0] ? '最低到手价' : '到手价'}</small>
-          <strong>{money(offer.payableMinor)}</strong></div>
-        <small>标价 {money(offer.listPriceMinor)} − 优惠 {money(offer.discountMinor)} ＋ 运费 {money(offer.shippingMinor)}</small>
-      </li>)}
+      {valid.map(offer => {
+        const lowest = offer.payableMinor === valid[0].payableMinor;
+        return <li key={offer.quoteId} data-lowest={lowest}>
+          <Source offer={offer} />
+          <div className="payable">{lowest && <small>最低到手价</small>}
+            <strong>{money(offer.payableMinor)}</strong></div>
+          <small>标价 {money(offer.listPriceMinor)} − 优惠 {money(offer.discountMinor)} ＋ 运费 {money(offer.shippingMinor)}</small>
+        </li>;
+      })}
     </ol>
     <details open={!valid.length}>
       <summary>已排除的报价（{excluded.length}）</summary>
@@ -119,7 +122,7 @@ export function PriceComparison({ onBack, member }: { onBack: () => void; member
   return <main className="studio pricing">
     <header>
       <button className="text-button" disabled={busy} onClick={onBack}>‹ 返回试搭</button>
-      <small>{!member || quotes?.simulated ? '课程模拟数据' : '成员查价'}</small>
+      {(!member || quotes?.simulated) && <small>课程模拟数据</small>}
     </header>
     <section className="results">
       <h1>同款比价</h1>

@@ -11,9 +11,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test tests/outfit.test.ts tests/prices.test.ts tests/session.test.ts",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "team": "node team.mjs"
   },
   "dependencies": {
+    "lucide-react": "0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

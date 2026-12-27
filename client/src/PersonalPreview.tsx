@@ -1,6 +1,7 @@
+import { ArrowLeftRight, ChartNoAxesColumn, ChevronRight, LockKeyhole, Shirt, SlidersHorizontal } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { DisplayForm } from './Mannequin';
-import { ApiError, startSession, suggest, withSession } from './previewApi';
+import { ApiError, privateImageUrl, startSession, suggest, withSession } from './previewApi';
 import type { Conditions, Session, Slot, Suggestion } from './previewApi';
 import { Wardrobe } from './Wardrobe';
 import { PriceComparison } from './PriceComparison';
@@ -11,9 +12,10 @@ function OutfitForm({ slots }: { slots: Slot[] }) {
     {Object.entries(layerBoxes).map(([position, [x, y, width, height]]) => {
       const slot = slots.find(s => s.position === position);
       if (!slot) return null;
+      const image = privateImageUrl(slot.image?.signedUrl);
       return <g key={position} data-slot={position}><title>{slot.snapshot.title}</title>
-        {slot.image?.signedUrl
-          ? <image href={slot.image.signedUrl} {...{ x, y, width, height }} />
+        {image
+          ? <image href={image} {...{ x, y, width, height }} />
           : <g><rect {...{ x, y, width, height }} rx="8" fill="#e8e4db" stroke="#aca69c" strokeDasharray="3 3" />
               <text x={x + width / 2} y={y + height / 2} textAnchor="middle" fill="#59564e" fontSize="10">{labels[position]} · 无图</text></g>}
       </g>;
@@ -33,7 +35,10 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
   const [outfit, setOutfit] = useState(empty);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [register, setRegister] = useState(false);
   const { slots, reasons, missing } = outfit;
+  const reasonsToFold = reasons.length > 1 ? reasons.filter(reason => reason.includes('标有「')) : [];
+  const notices = reasons.filter(reason => !reasonsToFold.includes(reason) && reason !== '已保留其他位置的选择。');
   const shoe = slots.find(s => s.position === 'shoes');
   const shoeGap = missing.find(gap => gap.position === 'shoes');
   const shoeNotice = shoeGap ? shoeGap.reason || '暂无可用鞋履。' : '';
@@ -53,8 +58,9 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setMessage('');
     try {
-      const active = login ? await startSession(login) : session;
+      const active = login ? await startSession(login, register ? 'register' : 'login') : session;
       if (!active) return;
+      setRegister(false);
       setSession(active);
       const requested = generate ?? conditions;
       const current = !login && !generate && shoe ? slots : undefined;
@@ -72,6 +78,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
       else if (!next && !result.missing.length) setMessage('当前搭配缺少鞋履，可稍后重新获取。');
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return expire(login ? error.message : undefined);
+      if (register && error instanceof ApiError && error.code === 'CONFIRMATION_REQUIRED') setRegister(false);
       setMessage(error instanceof TypeError || error instanceof DOMException ? '连接失败，请重试。' :
         error instanceof Error ? error.message : '无法读取搭配，请重试。');
     } finally {
@@ -111,49 +118,61 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     }} />;
   }
 
-  return <main className="studio">
+  return <main className={session && !editing ? "studio try-on" : "studio account"}>
     <header><span className="brand">Dresswell<span>.</span></span>
-      {session && !editing && <button className="text-button" disabled={busy} onClick={() => setPricing(true)}>同款比价</button>}
-      <button className="text-button" onClick={onClose}>返回示例</button></header>
+      <nav>
+        {session && !editing && <button className="text-button" disabled={busy} onClick={() => setPricing(true)}>
+          <ChartNoAxesColumn />同款比价
+        </button>}
+        <button className="text-button exit" onClick={onClose}>{session ? '退出衣橱' : '返回示例'}</button>
+      </nav>
+    </header>
     <section className={session && !editing ? "personal connected" : "personal"}>
       <div className="closet-title">
-        <h1>{editing ? '搭配条件' : '我的衣橱试搭'}</h1>
-        {session && !editing && <button className="text-button" disabled={busy} onClick={() => setManaging(true)}>管理衣物</button>}
+        <h1>{editing ? '搭配条件' : session ? '我的衣橱' : register ? '创建账号' : '登录衣橱'}</h1>
+        {session && !editing && <button className="text-button" disabled={busy} onClick={() => setManaging(true)}><Shirt />管理衣物</button>}
       </div>
-      {!session ? <form key="login" onSubmit={signIn}>
+      {!session ? <form key={register ? 'register' : 'login'} onSubmit={signIn}>
         <label>邮箱<input autoComplete="username" type="email" name="email" required /></label>
-        <label>密码<input autoComplete="current-password" type="password" name="password" required /></label>
-        <button className="swap" disabled={busy}>登录并预览</button>
+        <label>密码<input autoComplete={register ? "new-password" : "current-password"} type="password" name="password" minLength={register ? 8 : 1} maxLength={128} placeholder={register ? "至少 8 位" : undefined} required /></label>
+        <button className="swap" disabled={busy}>{register ? '注册并进入衣橱' : '登录并预览'}</button>
+        <button className="text-button" type="button" disabled={busy}
+          onClick={() => { setRegister(!register); setMessage(''); }}>{register ? '返回登录' : '注册账号'}</button>
       </form> : editing ? <form key="conditions" onSubmit={generate}>
         <label>场合<input name="occasion" defaultValue={conditions.occasion} placeholder="例如 通勤" disabled={busy} /></label>
-        <label>手填条件（选填）
+        <label>手填条件（每行一条）
           <textarea name="conditions" defaultValue={conditions.manualConditions.join('\n')} rows={4}
-            placeholder={'下雨\n需要步行'} disabled={busy} aria-describedby="condition-hint" />
+            placeholder={'下雨\n需要步行'} disabled={busy} />
         </label>
-        <small id="condition-hint">每行一条，最多 8 条，每条最多 60 个字。</small>
         <button className="swap" disabled={busy}>生成搭配</button>
         <button type="button" className="text-button" disabled={busy}
           onClick={() => { setEditing(false); setMessage(''); }}>取消</button>
       </form> : <>
         <button className="conditions" disabled={busy} onClick={() => { setEditing(true); setMessage(''); }}>
           <span>{[conditions.occasion, ...conditions.manualConditions].join(' · ')}</span>
-          <strong>调整条件</strong>
+          <strong><SlidersHorizontal />调整条件</strong>
         </button>
         <div className="scene"><OutfitForm slots={slots} /></div>
         <div className="suggestion">
           {missing.filter(gap => gap.position !== 'shoes').map((gap, index) => <p className="gap" key={index}>
-            {labels[gap.position] || gap.position} · {gap.reason || '暂无可用单品'}
+            {gap.reason || (labels[gap.position] || gap.position) + '暂无可用单品'}
           </p>)}
-          {reasons.map((reason, index) => <p key={index}>{reason}</p>)}
-          <ul className="garments" aria-label="当前搭配">{slots.map(slot =>
+          {notices.map((reason, index) => <p key={index}>{reason}</p>)}
+          {!!slots.length && <ul className="garments" aria-label="当前搭配">{slots.map(slot =>
             <li key={slot.position}>
-              <div><small>{labels[slot.position] || slot.position}</small><strong>{slot.snapshot.title}</strong></div>
-              {slot.position !== 'shoes' && <small>已锁定</small>}
-            </li>)}</ul>
+              <span>{slot.snapshot.title}</span>
+              {slot.position !== 'shoes' && <LockKeyhole aria-label={labels[slot.position] + '已锁定'} />}
+            </li>)}</ul>}
+          {!!reasonsToFold.length && <details className="reasons">
+            <summary>搭配依据<ChevronRight /></summary>
+            {reasonsToFold.map((reason, index) => <p key={index}>{reason}</p>)}
+          </details>}
         </div>
-        <button className="swap" disabled={busy} onClick={() => void load()}>{shoe ? '只换鞋' : '获取搭配'}</button>
+        <button className="swap" disabled={busy} onClick={() => void load()}>
+          <ArrowLeftRight />{shoe ? '只换鞋' : '获取搭配'}
+        </button>
       </>}
-      <p className="feedback" role="status">
+      <p className={message.startsWith('已换上') && !busy ? 'sr-only' : 'feedback'} role="status">
         {busy ? '正在读取衣橱…' : message || (!editing && shoeNotice)}
       </p>
     </section>
