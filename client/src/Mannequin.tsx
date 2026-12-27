@@ -31,6 +31,7 @@ export function DisplayForm({ label, children }: { label: string; children: Reac
       </defs>
       <ellipse cx="105" cy="340" rx="57" ry="6" fill="url(#shadow)" />
       <g fill="url(#linen)">
+        <path d="M81 55 Q68 55 62 78 L47 161 L61 163 L78 96 L82 139 L74 165 L72 315 H89 L104 190 L121 315 H138 L136 165 L128 139 L132 96 L149 162 L164 158 L147 78 Q142 55 129 55Z"/>
         <path d="M94 26 Q105 23 116 26 L117 43 132 53 123 94 89 94 80 53 93 43Z"/>
         <ellipse cx="105" cy="26" rx="11" ry="3" fill="#aa9881"/>
         <path d="m44 158 9 1 2 18q-1 10-6 7l-7-13z M157 159l9-2 3 14-8 14q-5 1-5-8z"/>

@@ -11,12 +11,12 @@ function text(value: unknown): value is string {
 }
 
 export async function findProducts(token: string, styleCode: string, offset: number): Promise<CatalogPage> {
-  const query = new URLSearchParams({ styleCode, offset: String(offset), limit: '20' });
+  const query = new URLSearchParams({ styleCode, match: 'keywords', offset: String(offset), limit: '20' });
   const page = await request('catalog/products?' + query, undefined, token, 'GET');
   if (page.styleCode !== styleCode || page.offset !== offset || !Number.isSafeInteger(page.total) ||
       !Array.isArray(page.items) || page.total < offset + page.items.length ||
       (!page.items.length && offset < page.total) || !page.items.every((item: Summary) =>
-        text(item?.productId) && item.styleCode === styleCode && text(item.title) &&
+        text(item?.productId) && text(item.styleCode) && text(item.title) &&
         (item.brand === null || typeof item.brand === 'string'))) {
     throw new Error('商品列表有误，请重新查询。');
   }

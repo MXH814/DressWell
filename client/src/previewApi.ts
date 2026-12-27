@@ -1,4 +1,5 @@
-export type Session = { userId: string; accessToken: string; refreshToken: string };
+export type Role = 'member' | 'quote_maintainer';
+export type Session = { role?: Role; userId: string; accessToken: string; refreshToken: string };
 type Source = { type: 'wardrobe'; itemId: string } | { type: 'candidate'; candidateId: string };
 export type Slot = {
   position: string;
@@ -58,7 +59,7 @@ export async function request(path: string, body: unknown, token?: string, metho
     body: JSON.stringify(body),
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(path === 'wardrobe/recognitions' ? 22000 : 16000),
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true || !result.data) {
@@ -70,16 +71,16 @@ export async function request(path: string, body: unknown, token?: string, metho
 }
 
 export async function startSession(credentials: { email: string; password: string } | { refreshToken: string },
-  action: 'login' | 'register' = 'login'): Promise<Session> {
+  action: 'login' | 'register' = 'login', role: Role = 'member'): Promise<Session> {
   const result = await request('auth/' + ('email' in credentials ? action : 'refresh'), credentials);
   const { user, confirmationRequired, tokenType, expiresIn, accessToken, refreshToken } = result;
   if (confirmationRequired === true) throw new ApiError(403, 'CONFIRMATION_REQUIRED', '请先完成邮箱确认，再登录。');
-  if (user?.role !== 'member') throw new Error('请使用成员账号登录个人衣橱。');
+  if (user?.role !== role) throw new Error(role === 'member' ? '请使用成员账号登录个人衣橱。' : '请使用报价维护者账号登录。');
   if (confirmationRequired !== false || tokenType !== 'Bearer' || !Number.isInteger(expiresIn) || expiresIn < 1 ||
       typeof user.userId !== 'string' || !user.userId.trim() ||
       typeof accessToken !== 'string' || !accessToken.trim() ||
       typeof refreshToken !== 'string' || !refreshToken.trim()) throw new Error('登录信息无效，请重新登录。');
-  return { userId: user.userId, accessToken, refreshToken };
+  return { userId: user.userId, accessToken, refreshToken, role };
 }
 
 export function privateImageUrl(value?: string | null): string | undefined {
@@ -96,14 +97,14 @@ export function privateImageUrl(value?: string | null): string | undefined {
   }
 }
 
-function validImage(image: Slot['image']) {
+export function validImage(image: Slot['image']) {
   if (image === null) return true;
   return typeof image?.assetId === 'string' && image.assetId.trim().length > 0 &&
     (image.signedUrl === null || typeof image.signedUrl === 'string') &&
     (image.expiresAt === null || typeof image.expiresAt === 'string');
 }
 
-function validSlot(slot: Slot) {
+export function validSlot(slot: Slot) {
   const source = slot?.source;
   const id = source?.type === 'wardrobe' ? source.itemId : source?.type === 'candidate' ? source.candidateId : null;
   return typeof id === 'string' && id.length > 0 && typeof slot.position === 'string' &&
@@ -111,7 +112,7 @@ function validSlot(slot: Slot) {
     typeof slot.availability === 'string' && validImage(slot.image);
 }
 
-function sameSource(a: Source, b: Source) {
+export function sameSource(a: Source, b: Source) {
   return a.type === 'wardrobe' ? b.type === 'wardrobe' && a.itemId === b.itemId :
     b.type === 'candidate' && a.candidateId === b.candidateId;
 }
@@ -177,7 +178,7 @@ export async function suggest(accessToken: string, conditions: Conditions, curre
 const renewals = new WeakMap<Session, Promise<Session>>();
 
 async function renew(session: Session, onRefresh: (next: Session) => void) {
-  const next = await startSession({ refreshToken: session.refreshToken });
+  const next = await startSession({ refreshToken: session.refreshToken }, 'login', session.role);
   if (next.userId !== session.userId) throw new Error('成员已变更。');
   onRefresh(next);
   return next;

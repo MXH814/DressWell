@@ -9,7 +9,7 @@ const fail = (route: Route) => route.fulfill({ status: 503, json: { success: fal
 async function enter(page: Page) {
   await page.route('**/api/v1/auth/login', route => success(route, member('demo', 'refresh')));
   await page.route('**/api/v1/outfits/suggestions', route => success(route, { slots: [], missing: [], reasons: [] }));
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByText('连接个人衣橱').click();
   await page.getByLabel('邮箱').fill('test@example.test');

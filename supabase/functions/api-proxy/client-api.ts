@@ -1,3 +1,4 @@
+import { searchTerms } from "./search.ts";
 import { matchRoute, validateBody } from "./contract.ts";
 import {
   ApiProblem,
@@ -12,7 +13,7 @@ import {
 import { PUBLIC_EXAMPLES } from "./examples.generated.ts";
 import { type Actor, EdgeStorage, type StorageAsset } from "./storage.ts";
 
-import { chooseOutfit, type ModelConfig, parseConditions, recognizeGarment } from "./stylist.ts";
+import { chooseOutfit, type ModelConfig, parseConditions, recognizeGarment, stylingAdvice } from "./stylist.ts";
 
 interface RpcEnvelope {
   ok: boolean;
@@ -288,6 +289,7 @@ const READ_OPS = new Set([
   "listOutfitFeedback",
   "listCandidates",
   "getCandidate",
+  "discoverProducts",
   "findProductsByStyleCode",
   "getProduct",
   "compareSizesContext",
@@ -566,6 +568,18 @@ export async function handleClientApi(
       break;
     }
 
+    case "discoverProducts":
+    case "findProductsByStyleCode": {
+      const query = match.query;
+      const keyword = match.operation === "discoverProducts" ? query.keyword : query.styleCode;
+      data = await rpcCall(env, match.operation, actor!, {
+        query, terms: searchTerms(String(keyword)),
+      });
+      break;
+    }
+    case "stylingAdvice":
+      data = { reply: await stylingAdvice(env.chat, body.turns as string[]) };
+      break;
     case "parseStylingConditions": {
       const phrase = (body.text as string).trim();
       if (!phrase) throw new ApiProblem(400, "VALIDATION_ERROR", "请描述穿搭需求。");

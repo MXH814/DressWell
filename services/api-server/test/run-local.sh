@@ -54,7 +54,7 @@ cp package.json package-lock.json "$scratch/app/"
 cp -R services/api-server/{package.json,copy-resources.mjs,tsconfig.json,prisma,src,test} "$scratch/app/services/api-server/"
 cp -R client/src/assets "$scratch/app/client/src/"
 mkdir -p "$scratch/app/supabase/functions/api-proxy"
-cp supabase/functions/api-proxy/stylist.ts "$scratch/app/supabase/functions/api-proxy/"
+cp supabase/functions/api-proxy/{stylist,search}.ts "$scratch/app/supabase/functions/api-proxy/"
 cp docs/api/openapi.yaml "$scratch/app/docs/api/"
 cp infra/aidap/{baseline-schema.sql,client-api.sql,init-aidap-cloud.sql} "$scratch/app/infra/aidap/"
 cp data/products.sample.json "$scratch/app/data/"
@@ -143,7 +143,8 @@ if [[ -n "${CLIENT_DIR:-}" || "$mode" == --serve ]]; then
 fi
 
 if [[ -n "${CLIENT_DIR:-}" ]]; then
-  mkdir "$scratch/client"
+  mkdir -p "$scratch/client" "$scratch/supabase/functions/api-proxy"
+  cp "$root/supabase/functions/api-proxy/search.ts" "$scratch/supabase/functions/api-proxy/"
   cp -R "$CLIENT_DIR"/{package.json,package-lock.json,index.html,src,tsconfig.json} "$scratch/client/"
   (cd "$scratch/client" && npm ci --no-audit --no-fund --prefer-offline)
   CLIENT_DIR="$scratch/client" node services/api-server/test/preview.mjs

@@ -55,6 +55,13 @@ test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', a
     await api('parseStylingConditions', { body: { text: '上班' }, error: 'UNAUTHENTICATED' });
     await call('parseStylingConditions', { body: { text: ' ' }, error: 'VALIDATION_ERROR' });
     assert.deepEqual(await call('parseStylingConditions', { body: { text: '雨天步行通勤' } }), { conditions: null });
+    const advice = { body: { turns: ['上班穿什么'] } };
+    await api('stylingAdvice', { ...advice, error: 'UNAUTHENTICATED' });
+    assert.deepEqual(await call('stylingAdvice', advice), { reply: null });
+    await call('stylingAdvice', { body: { turns: [] }, error: 'VALIDATION_ERROR' });
+    await api('discoverProducts', { query: { keyword: '鞋' }, error: 'UNAUTHENTICATED' });
+    const matches = await call('discoverProducts', { query: { keyword: '鞋', limit: '5' } });
+    assert.ok(matches.items.length <= 5 && matches.items.every(row => row.title.includes('鞋')));
     const empty = await call('suggestOutfit', { body: initial });
     assert.equal(empty.slots.length, 0);
     assert.ok(empty.missing.some(m => m.position === 'shoes'));

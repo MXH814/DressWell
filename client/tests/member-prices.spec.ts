@@ -23,15 +23,15 @@ async function openPrices(page: Page) {
   await page.route('**/auth/login', route => ok(route, member('member-access', 'member-refresh')));
   await page.route('**/outfits/suggestions', route => ok(route, { slots: [], missing: [], reasons: ['个人搭配'] }));
   await page.route('**/catalog/products/coat', route => ok(route, { ...product, variants }));
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByText('连接个人衣橱').click();
   await page.getByLabel('邮箱').fill('member@example.test');
   await page.getByLabel('密码').fill('test-only');
   await page.getByText('登录并预览').click();
   await page.getByText('同款比价').click();
-  await page.getByLabel('款号').fill(styleCode);
-  await page.getByText('查询', { exact: true }).click();
+  await page.getByLabel('搜索商品').fill(styleCode);
+  await page.getByText('搜索', { exact: true }).click();
 }
 
 test('a member selects a match, checks price sources and clears obsolete results', async ({ page }) => {
@@ -70,11 +70,11 @@ test('a member selects a match, checks price sources and clears obsolete results
   await expect(page.getByText(/已失效、来源待核实、标价待核实/)).toBeVisible();
   await expect(page.getByText('标价 待核实')).toBeVisible();
   await expect(page.getByText('优惠 ¥0 · 运费 ¥0')).toBeVisible();
-  await page.getByLabel('款号').fill('未知');
+  await page.getByLabel('搜索商品').fill('未知');
   await expect(page.locator('details')).toHaveCount(0);
-  await page.getByLabel('款号').press('Enter');
+  await page.getByLabel('搜索商品').press('Enter');
   await expect(page.getByRole('status')).toContainText('未找到');
-  await expect(page.getByLabel('款号')).toHaveValue('未知');
+  await expect(page.getByLabel('搜索商品')).toHaveValue('未知');
   await page.getByText('返回试搭').click();
   await expect(page.getByText('个人搭配')).toBeVisible();
 });

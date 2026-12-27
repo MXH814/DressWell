@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { matchesSearch } from '../../supabase/functions/api-proxy/search';
+import { useEffect, useState } from 'react';
 import { compareSamples, product as sample } from './prices';
 import { findProducts, getPrices, getProduct, type CatalogPage, type Prices, type Product, type Quote, type Summary } from './priceApi';
 import { ApiError, withSession, type Session } from './previewApi';
@@ -54,11 +55,24 @@ function Quotes({ prices, product }: { prices: Prices; product: Product }) {
 
 type Member = { session: Session; onRefresh: (next: Session) => void; onExpired: () => void };
 
-export function PriceComparison({ onBack, member }: { onBack: () => void; member?: Member }) {
-  const [code, setCode] = useState(member ? '' : sample.styleCode);
+export type PriceStart = {
+  title: string; styleCode: string; variantId: string; color: string; size: string;
+  origin: '待购款' | '搭配详情';
+};
+
+export function PriceComparison({ onBack, member, initial, query, onSearch }: {
+  onBack: () => void; member?: Member; initial?: PriceStart; query?: string; onSearch?: (term: string) => void;
+}) {
+  const [code, setCode] = useState(initial?.title ?? (query && !/^[a-z0-9_-]*\d[a-z0-9_-]*$/i.test(query) ? query : ''));
+  const [lastQuery, setLastQuery] = useState('');
   const [matches, setMatches] = useState<CatalogPage>();
-  const [product, setProduct] = useState<Product | undefined>(member ? undefined : sample);
-  const [variant, setVariant] = useState(member ? '' : sample.variants[0].variantId);
+  const [product, setProduct] = useState<Product | undefined>(() => {
+    if (!member) return sample;
+    if (!initial) return;
+    const { styleCode, title, color, size, variantId } = initial;
+    return { title, styleCode, variants: [{ variantId, color, size }] };
+  });
+  const [variant, setVariant] = useState(member ? initial?.variantId ?? '' : sample.variants[0].variantId);
   const [coupons, setCoupons] = useState(true);
   const [quotes, setQuotes] = useState<Prices>();
   const [busy, setBusy] = useState(false);
@@ -86,12 +100,14 @@ export function PriceComparison({ onBack, member }: { onBack: () => void; member
     if (member) setVariant('');
   }
 
-  function search(more = false) {
-    const styleCode = code.trim();
+  function search(more = false, value = code) {
+    const styleCode = more ? lastQuery : value.trim();
+    if (!styleCode) return;
+    setLastQuery(styleCode);
     if (!member) {
-      const found = styleCode.toUpperCase() === sample.styleCode;
+      const found = matchesSearch(styleCode, [sample.title, sample.styleCode, '黑色 灰色 松林服饰 原色 夹克 外套'].join(' '));
       setProduct(found ? sample : undefined);
-      setMessage(found ? '' : '未找到匹配款号。示例款号 ' + sample.styleCode);
+      setMessage(found ? '' : '未找到商品，试试“夹克”' );
       return;
     }
     const previous = more && matches ? matches.items : [];
@@ -102,7 +118,7 @@ export function PriceComparison({ onBack, member }: { onBack: () => void; member
     void run(async token => {
       const { items, total } = await findProducts(token, styleCode, previous.length);
       setMatches({ items: [...previous, ...items], total });
-      if (!total) setMessage('未找到匹配款号。');
+      if (!total) setMessage('未找到可核价的商品，请换个品牌或品名。');
       if (total === 1 && !more) setProduct(await getProduct(token, items[0]));
     });
   }
@@ -119,21 +135,24 @@ export function PriceComparison({ onBack, member }: { onBack: () => void; member
     if (member && id) void run(async token => setQuotes(await getPrices(token, id, useCoupons)));
   }
 
+  // Use the recorded variant directly. A style code can represent more than one product.
+  useEffect(() => { if (member && initial) compare(initial.variantId, true); else if (member && query) search(false, query); }, []);
+
   return <main className="studio pricing">
     <header>
-      <button className="text-button" disabled={busy} onClick={onBack}>‹ 返回试搭</button>
-      {(!member || quotes?.simulated) && <small>课程模拟数据</small>}
+      <button className="text-button" disabled={busy} onClick={onBack}>‹ 返回{initial?.origin ?? (query ? '查价' : '试搭')}</button>
+      <small>{(!member || quotes?.simulated) && '课程模拟数据'}</small>
     </header>
     <section className="results">
       <h1>同款比价</h1>
       <form onSubmit={event => { event.preventDefault(); search(); }}>
-        <input aria-label="款号" maxLength={80} value={code} disabled={busy} placeholder="输入款号" onChange={event => {
+        <input aria-label="搜索商品" maxLength={80} value={code} disabled={busy} placeholder="搜索品牌、品名或颜色" onChange={event => {
           setCode(event.target.value);
           clearProduct();
           setMatches(undefined);
-          setMessage(member ? '' : '示例款号 ' + sample.styleCode);
+          setMessage('');
         }} />
-        <button disabled={busy || !code.trim()} className="swap">查询</button>
+        <button disabled={busy || !code.trim()} className="swap">搜索</button>
       </form>
       {matches && matches.total > 1 && <div className="product-picker">
         <select aria-label="匹配商品" disabled={busy} value={product?.productId ?? ''} onChange={event => {
@@ -146,6 +165,10 @@ export function PriceComparison({ onBack, member }: { onBack: () => void; member
         {matches.items.length < matches.total && <button className="text-button" disabled={busy} onClick={() => search(true)}>加载更多</button>}
       </div>}
       {(busy || message) && <p role="status" className="hint">{busy ? '正在查询…' : message}</p>}
+      {!busy && !product && onSearch && <div className="related">
+        {code.trim() ? <button onClick={() => onSearch(code.trim())}>查看相似商品的历史价格</button> :
+          ['运动鞋','夹克','阿迪达斯','耐克'].map(word => <button key={word} onClick={() => onSearch(word)}>{word}</button>)}
+      </div>}
       {product && <>
         <div className="price-title"><h2>{product.title}</h2>
           <label><input type="checkbox" disabled={busy} checked={coupons} onChange={event => compare(variant, event.target.checked)} />计算可用券</label>

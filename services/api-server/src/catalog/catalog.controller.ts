@@ -1,3 +1,4 @@
+import { searchTerms } from '../search.generated';
 import { Controller } from '@nestjs/common';
 import type { CatalogProduct } from '@prisma/client';
 import { Db, page, paged } from '../db';
@@ -11,15 +12,46 @@ function productSummary(product: CatalogProduct): Schema['ProductSummary'] {
     category: product.category as Schema['GarmentCategory'], brand: product.brand };
 }
 
+function partial(value: string) {
+  return { contains: value.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+}
+
 @Controller()
 export class CatalogController {
   constructor(private readonly db: Db) {}
 
+  @Api('discoverProducts')
+  async discover(@Input() { query }: Call<'discoverProducts'>) {
+    const terms = searchTerms(query.keyword);
+    const where = { currency: 'CNY', priceValue: { gt: 0 }, stockStatus: 'in_stock',
+      AND: terms.map(group => ({ OR: group.map(value => {
+        const filter = partial(value);
+        return { OR: [{ title: filter }, { brand: filter }, { colorFamily: filter }, { modelLine: filter }] };
+      }) })),
+    };
+    const range = page(query);
+    if (!terms.length) return paged([], 0, range);
+    const [products, total] = await this.db.$transaction([
+      this.db.product.findMany({ where, ...range, orderBy: [{ priceValue: 'asc' }, { id: 'asc' }],
+        select: { id: true, title: true, priceValue: true, platform: true, productUrl: true, sourceImageUrl: true } }),
+      this.db.product.count({ where }),
+    ], { isolationLevel: 'RepeatableRead' });
+    return paged(products, total, range);
+  }
+
   @Api('findProductsByStyleCode')
   async find(@Input() { query }: Call<'findProductsByStyleCode'>) {
     const { styleCode, brand } = query;
-    const where = { styleCode, brand };
     const range = page(query);
+    const terms = searchTerms(styleCode);
+    if (query.match && !terms.length) return { styleCode, ...paged([], 0, range) };
+    const where = query.match ? { brand,
+      AND: terms.map(group => ({ OR: group.map(value => {
+        const filter = partial(value);
+        return { OR: [{ title: filter }, { brand: filter }, { styleCode: filter },
+          { variants: { some: { color: filter } } }] };
+      }) })),
+    } : { styleCode, brand };
     const [products, total] = await this.db.$transaction([
       this.db.catalogProduct.findMany({ where, ...range, orderBy: { id: 'asc' } }),
       this.db.catalogProduct.count({ where }),
