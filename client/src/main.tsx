@@ -1,3 +1,6 @@
+import { ArrowLeftRight, ArrowUpRight, ChartNoAxesColumn, Footprints, LockKeyhole, UserRound } from 'lucide-react';
+import shirt from './assets/shirt.webp';
+import jeans from './assets/jeans.webp';
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initialOutfit, initialShoes, swapShoes } from './outfit';
@@ -24,7 +27,7 @@ function Studio() {
   function changeShoes() {
     const next = swapShoes(outfit, shoes);
     if (next === outfit) {
-      setMessage('暂无可替换的鞋，已保留当前搭配。');
+      setMessage('暂无可替换的鞋。');
       return;
     }
     setOutfit(next);
@@ -41,23 +44,31 @@ function Studio() {
   if (personal) return <PersonalPreview onClose={() => setPersonal(false)} />;
 
   return (
-    <main className="studio">
-      <header><span className="brand" lang="en">Dresswell<span>.</span></span>
-        <button className="text-button" onClick={() => setPricing(true)}>同款比价</button>
-        <button className="text-button" onClick={() => closet.current?.showModal()}>我的鞋柜</button>
+    <main className="studio try-on">
+      <header>
+        <span className="brand" lang="en">Dresswell<span>.</span></span>
+        <nav>
+          <button className="text-button" onClick={() => setPricing(true)}><ChartNoAxesColumn />同款比价</button>
+          <button className="text-button" onClick={() => closet.current?.showModal()}><Footprints />我的鞋柜</button>
+          <button className="member-entry" onClick={() => setPersonal(true)}><UserRound />登录衣橱</button>
+        </nav>
       </header>
       <section className="fitting" aria-labelledby="heading">
-        <div className="heading"><h1 id="heading">试搭间</h1><button className="text-button" onClick={() => setExamples(true)}>公开示例 ›</button></div>
-        <div className="scene"><Mannequin outfit={outfit} shoe={current}/></div>
-        <p className="locked"><svg width="13" height="15" viewBox="0 0 14 16" fill="none" aria-hidden="true"><rect x="2" y="7" width="10" height="8" rx="2" stroke="currentColor"/><path d="M4 7V5a3 3 0 0 1 6 0v2" stroke="currentColor"/></svg>上装和裤子已锁定</p>
-        <div className="selection"><img src={photo(current.id)} alt=""/><div><small>当前鞋履</small><h2>{current.name}</h2></div>
-          <button className="swap" onClick={changeShoes}>只换鞋 <span aria-hidden="true">↔</span></button>
+        <div className="heading">
+          <h1 id="heading">试搭间</h1>
+          <button className="text-button" onClick={() => setExamples(true)}>公开示例 <ArrowUpRight /></button>
         </div>
-        <p className="feedback" role="status">{message}</p>
+        <div className="scene"><Mannequin outfit={outfit} shoe={current}/></div>
+        <ul className="pieces-list" aria-label="当前搭配">
+          <li><img src={shirt} alt=""/>白衬衫<LockKeyhole aria-label="上装已锁定" /></li>
+          <li><img src={jeans} alt=""/>原色牛仔裤<LockKeyhole aria-label="裤子已锁定" /></li>
+          <li><img src={photo(current.id)} alt=""/>{current.name}</li>
+        </ul>
+        <button className="swap" onClick={changeShoes}><ArrowLeftRight />只换鞋</button>
+        <p className={message.startsWith('已换上') ? 'sr-only' : 'feedback'} role="status">{message}</p>
       </section>
       <dialog ref={closet} aria-labelledby="closet-title">
         <div className="closet-title"><h2 id="closet-title">我的鞋柜</h2><button className="text-button" onClick={() => closet.current?.close()}>完成</button></div>
-        <p className="hint">只有可穿的鞋会参与替换。</p>
         {shoes.map(shoe => <label className="shoe-row" key={shoe.id}>
           <img src={photo(shoe.id)} alt=""/><span>{shoe.name}</span>
           <select aria-label={shoe.name + '状态'} value={shoe.status} onChange={event => updateStatus(shoe.id, event.target.value as ShoeStatus)}>
