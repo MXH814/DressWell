@@ -1,24 +1,31 @@
-import { ArrowLeftRight, ChartNoAxesColumn, ChevronRight, LockKeyhole, Shirt, SlidersHorizontal } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { ArrowLeftRight, ArrowLeft, Bookmark, ShoppingBag, Plus, ChartNoAxesColumn, ChevronRight, LockKeyhole, Shirt, SlidersHorizontal } from 'lucide-react';
+import { Collection, type Entry } from './collection/Collection';
+import { usePrivatePhoto } from './PrivatePhotos';
+import type { Member } from './collection/shared';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DisplayForm } from './Mannequin';
-import { ApiError, parseConditions, privateImageUrl, startSession, suggest, withSession } from './previewApi';
-import type { Conditions, Session, Slot, Suggestion } from './previewApi';
+import { ApiError, parseConditions, suggest, withSession } from './previewApi';
+import type { Conditions, Slot, Suggestion } from './previewApi';
 import { Wardrobe } from './Wardrobe';
 import { PriceComparison } from './PriceComparison';
 import { labels, layerBoxes } from './outfitLayers';
 
+function Layer({ slot }: { slot: Slot }) {
+  const { url, onError } = usePrivatePhoto(slot.image);
+  const [x, y, width, height] = layerBoxes[slot.position];
+  return <g data-slot={slot.position}><title>{slot.snapshot.title}</title>
+    {url
+      ? <image href={url} {...{ x, y, width, height }} onError={onError} />
+      : <g><rect {...{ x, y, width, height }} rx="8" fill="#e8e4db" stroke="#aca69c" strokeDasharray="3 3" />
+          <text x={x + width / 2} y={y + height / 2} textAnchor="middle" fill="#59564e" fontSize="10">{labels[slot.position]} · 无图</text></g>}
+  </g>;
+}
+
 function OutfitForm({ slots }: { slots: Slot[] }) {
   return <DisplayForm label={'无脸人台，' + slots.map(s => s.snapshot.title).join('、')}>
-    {Object.entries(layerBoxes).map(([position, [x, y, width, height]]) => {
+    {Object.keys(layerBoxes).map(position => {
       const slot = slots.find(s => s.position === position);
-      if (!slot) return null;
-      const image = privateImageUrl(slot.image?.signedUrl);
-      return <g key={position} data-slot={position}><title>{slot.snapshot.title}</title>
-        {image
-          ? <image href={image} {...{ x, y, width, height }} />
-          : <g><rect {...{ x, y, width, height }} rx="8" fill="#e8e4db" stroke="#aca69c" strokeDasharray="3 3" />
-              <text x={x + width / 2} y={y + height / 2} textAnchor="middle" fill="#59564e" fontSize="10">{labels[position]} · 无图</text></g>}
-      </g>;
+      return slot && <Layer key={position} slot={slot} />;
     })}
   </DisplayForm>;
 }
@@ -26,19 +33,24 @@ function OutfitForm({ slots }: { slots: Slot[] }) {
 const daily: Conditions = { occasion: '日常', manualConditions: [] };
 const empty: Suggestion = { slots: [], reasons: [], missing: [] };
 
-export function PersonalPreview({ onClose }: { onClose: () => void }) {
+export function PersonalPreview({ member, onHome, onChat, onSearch, onPhoto, initialConditions, openList }: {
+  member: Member; onSearch: (s:string) => void; onHome: () => void; onChat: () => void; onPhoto: () => void;
+  initialConditions?: Conditions; openList?: Entry;
+}) {
+  const { session, onRefresh: setSession, onExpired: expire } = member;
+  const [collection, setCollection] = useState<Entry | undefined>(openList);
+  const [create, setCreate] = useState(false);
   const [managing, setManaging] = useState(false);
   const [pricing, setPricing] = useState(false);
-  const [session, setSession] = useState<Session | null>(null);
-  const [conditions, setConditions] = useState(daily);
+  const [conditions, setConditions] = useState(initialConditions ?? daily);
   const [phrase, setPhrase] = useState('');
   const [occasionDraft, setOccasionDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [editing, setEditing] = useState(false);
   const [outfit, setOutfit] = useState(empty);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const running = useRef(false);
   const [message, setMessage] = useState('');
-  const [register, setRegister] = useState(false);
   const { slots, reasons, missing } = outfit;
   const reasonsToFold = reasons.length > 1 ? reasons.filter(reason => reason.includes('标有「')) : [];
   const notices = reasons.filter(reason => !reasonsToFold.includes(reason) && reason !== '已保留其他位置的选择。');
@@ -46,31 +58,17 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
   const shoeGap = missing.find(gap => gap.position === 'shoes');
   const shoeNotice = shoeGap ? shoeGap.reason || '暂无可用鞋履。' : '';
 
-  function expire(reason = '会话已结束，请重新登录。') {
-    setPhrase('');
-    setOccasionDraft('');
-    setNotesDraft('');
-    setSession(null);
-    setOutfit(empty);
-    setConditions(daily);
-    setEditing(false);
-    setManaging(false);
-    setPricing(false);
-    setMessage(reason);
-  }
+  useEffect(() => { void load(conditions, !!initialConditions); }, []);
 
-  async function load(login?: { email: string; password: string }, generate?: Conditions, useAI = false) {
-    if (busy) return;
+  async function load(generate?: Conditions, useAI = false) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setMessage('');
     try {
-      const active = login ? await startSession(login, register ? 'register' : 'login') : session;
-      if (!active) return;
-      setRegister(false);
-      setSession(active);
       const requested = generate ?? conditions;
-      const current = !login && !generate && shoe ? slots : undefined;
-      const result = await withSession(active, setSession, token => suggest(token, requested, current, useAI));
+      const current = !generate && shoe ? slots : undefined;
+      const result = await withSession(session, setSession, token => suggest(token, requested, current, useAI));
       // A shoe swap only recalculates the shoe gap. A full generation replaces all gaps.
       const retained = current ? missing.filter(gap =>
         gap.position !== 'shoes' && !result.missing.some(next => next.position === gap.position)
@@ -82,21 +80,15 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
       const next = result.slots.find(s => s.position === 'shoes');
       if (result.missing.some(m => m.position === 'shoes')) return;
       if (current && next) setMessage('已换上' + next.snapshot.title + '。');
-      else if (!next && !result.missing.length) setMessage('当前搭配缺少鞋履，可稍后重新获取。');
+      else if (result.slots.length && !next && !result.missing.length) setMessage('当前搭配缺少鞋履，可稍后重新获取。');
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return expire(login ? error.message : undefined);
-      if (register && error instanceof ApiError && error.code === 'CONFIRMATION_REQUIRED') setRegister(false);
+      if (error instanceof ApiError && error.status === 401) return expire();
       setMessage(error instanceof TypeError || error instanceof DOMException ? '连接失败，请重试。' :
         error instanceof Error ? error.message : '无法读取搭配，请重试。');
     } finally {
+      running.current = false;
       setBusy(false);
     }
-  }
-
-  function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void load({ email: String(form.get('email')).trim(), password: String(form.get('password')) });
   }
 
   function editConditions() {
@@ -132,44 +124,44 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     if (manualConditions.length > 8 || manualConditions.some(line => [...line].length > 60)) {
       return setMessage('最多填写 8 条条件，每条最多 60 个字。');
     }
-    void load(undefined, { occasion, manualConditions }, form.has('useAI'));
+    void load({ occasion, manualConditions }, form.has('useAI'));
   }
 
-  if (session && pricing) {
-    return <PriceComparison onBack={() => setPricing(false)} member={{ session, onRefresh: setSession, onExpired: expire }} />;
+  function resume(changed: boolean) {
+    setCollection(undefined);
+    setManaging(false);
+    setCreate(false);
+    if (changed) {
+      setOutfit(empty);
+      void load(conditions);
+    }
   }
-
-  if (session && managing) {
-    return <Wardrobe session={session} onRefresh={setSession} onExpired={expire} onBack={changed => {
-      setManaging(false);
-      if (changed) {
-        setOutfit(empty);
-        void load(undefined, conditions);
-      }
-    }} />;
+  function cancel() {
+    setEditing(false);
+    setMessage('');
   }
+  if (pricing) return <PriceComparison onBack={() => setPricing(false)} onSearch={onSearch} member={member} />;
+  if (managing) return <Wardrobe create={create} {...member} onBack={resume} />;
+  if (collection) return <Collection entry={collection} member={member} start={{ conditions, slots }} onBack={resume} />;
 
-  return <main className={session && !editing ? "studio try-on" : "studio account"}>
-    <header><span className="brand">Dresswell<span>.</span></span>
-      <nav>
-        {session && !editing && <button className="text-button" disabled={busy} onClick={() => setPricing(true)}>
-          <ChartNoAxesColumn />同款比价
-        </button>}
-        <button className="text-button exit" onClick={onClose}>{session ? '退出衣橱' : '返回示例'}</button>
-      </nav>
+  const add = <button className="swap add-now" disabled={busy} onClick={() => { setCreate(true); setManaging(true); }}>
+    <Plus />添加衣物</button>;
+  return <main className={editing ? 'studio account adjust' : 'studio try-on personal-room'}>
+    <header>
+      <button className="text-button" disabled={busy} onClick={editing ? cancel : onHome}>
+        <ArrowLeft />{editing ? '返回衣橱' : '首页'}</button>
+      {!editing && <nav>
+        <button onClick={() => setPricing(true)} disabled={busy}><ChartNoAxesColumn />同款比价</button>
+        <button onClick={() => setCollection('candidates')} disabled={busy}><ShoppingBag />待购清单</button>
+        <button onClick={() => setCollection('saved')} disabled={busy}><Bookmark />已保存搭配</button>
+      </nav>}
     </header>
-    <section className={session && !editing ? "personal connected" : "personal"}>
+    <section className={editing ? 'personal' : 'personal connected'}>
       <div className="closet-title">
-        <h1>{editing ? '搭配条件' : session ? '我的衣橱' : register ? '创建账号' : '登录衣橱'}</h1>
-        {session && !editing && <button className="text-button" disabled={busy} onClick={() => setManaging(true)}><Shirt />管理衣物</button>}
+        <h1>{editing ? '搭配条件' : '我的衣橱'}</h1>
+        {!editing && <button className="text-button" disabled={busy} onClick={() => setManaging(true)}><Shirt />管理衣物</button>}
       </div>
-      {!session ? <form key={register ? 'register' : 'login'} onSubmit={signIn}>
-        <label>邮箱<input autoComplete="username" type="email" name="email" required /></label>
-        <label>密码<input autoComplete={register ? "new-password" : "current-password"} type="password" name="password" minLength={register ? 8 : 1} maxLength={128} placeholder={register ? "至少 8 位" : undefined} required /></label>
-        <button className="swap" disabled={busy}>{register ? '注册并进入衣橱' : '登录并预览'}</button>
-        <button className="text-button" type="button" disabled={busy}
-          onClick={() => { setRegister(!register); setMessage(''); }}>{register ? '返回登录' : '注册账号'}</button>
-      </form> : editing ? <form key="conditions" onSubmit={generate}>
+      {editing ? <form key="conditions" onSubmit={generate}>
         <div className="phrase">
           <input aria-label="穿搭需求" value={phrase} maxLength={300} disabled={busy}
             onKeyDown={e => {
@@ -188,19 +180,24 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
         <label className="ai-opt-in"><input type="checkbox" name="useAI" disabled={busy} />AI 选搭并说明理由</label>
         <button className="swap" disabled={busy}>生成搭配</button>
         <button type="button" className="text-button" disabled={busy}
-          onClick={() => { setEditing(false); setMessage(''); }}>取消</button>
+          onClick={cancel}>取消</button>
       </form> : <>
         <button className="conditions" disabled={busy} onClick={editConditions}>
           <span>{[conditions.occasion, ...conditions.manualConditions].join(' · ')}</span>
           <strong><SlidersHorizontal />调整条件</strong>
         </button>
-        <div className="scene"><OutfitForm slots={slots} /></div>
+        <div className="scene">
+          {slots.length ? <OutfitForm slots={slots} /> : <div className="empty-rail">
+            <h2>{busy ? '正在读取衣橱…' : message ? '重新加载衣橱' : '从第一件衣物开始'}</h2>
+            {!busy && !message && add}
+          </div>}
+        </div>
         <div className="suggestion">
-          {missing.filter(gap => gap.position !== 'shoes').map((gap, index) => <p className="gap" key={index}>
+          {!!slots.length && missing.filter(gap => gap.position !== 'shoes').map((gap, index) => <p className="gap" key={index}>
             {gap.reason || (labels[gap.position] || gap.position) + '暂无可用单品'}
           </p>)}
           {outfit.strategy === 'ai' && <p className="style-note">AI 建议 · {outfit.aiReason}</p>}
-          {outfit.strategy === 'rules' && <p>AI 暂无建议，已按衣橱规则搭配。</p>}
+          {!!slots.length && outfit.strategy === 'rules' && <p>AI 暂无建议，已按衣橱规则搭配。</p>}
           {notices.map((reason, index) => <p key={index}>{reason}</p>)}
           {!!slots.length && <ul className="garments" aria-label="当前搭配">{slots.map(slot =>
             <li key={slot.position}>
@@ -212,12 +209,19 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
             {reasonsToFold.map((reason, index) => <p key={index}>{reason}</p>)}
           </details>}
         </div>
-        <button className="swap" disabled={busy} onClick={() => void load()}>
+        <div className="room-tools">
+          {slots.length > 0 && add}
+          <button disabled={busy} onClick={onChat}>AI 搭配师</button>
+          <button disabled={busy} onClick={onPhoto}>拍照比价</button>
+          {slots.length ? <button disabled={busy} onClick={() => setCollection('trial')}>保存当前搭配</button> :
+            <button disabled={busy} onClick={() => onSearch('')}>去选购</button>}
+        </div>
+        {(slots.length > 0 || message) && <button className={slots.length ? 'swap' : 'text-button'} disabled={busy} onClick={() => void load()}>
           <ArrowLeftRight />{shoe ? '只换鞋' : '获取搭配'}
-        </button>
+        </button>}
       </>}
       <p className={message.startsWith('已换上') && !busy ? 'sr-only' : 'feedback'} role="status">
-        {busy ? '正在读取衣橱…' : message || (!editing && shoeNotice)}
+        {busy ? '正在读取衣橱…' : message || (!editing && shoeNotice && (slots.length || !shoeNotice.includes('衣橱中还没有')) ? shoeNotice : '')}
       </p>
     </section>
   </main>;

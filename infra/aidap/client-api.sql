@@ -528,10 +528,40 @@ BEGIN
     END IF;
     RETURN public.dresswell_ok(public.dresswell_candidate_view(v_cand));
 
+  ELSIF p_op = 'discoverProducts' THEN
+    WITH matched AS (
+      SELECT id, title, platform, "priceValue", "productUrl", "sourceImageUrl"
+      FROM public."Product"
+      WHERE currency = 'CNY' AND "priceValue" > 0 AND "stockStatus" = 'in_stock'
+        AND jsonb_array_length(p_input->'terms') > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM jsonb_array_elements(p_input->'terms') AS term(words)
+          WHERE NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(term.words) AS word(token)
+            WHERE strpos(lower(concat_ws(' ', title, brand, "colorFamily", "modelLine")), word.token) > 0
+          )
+        )
+    ), paged AS (
+      SELECT * FROM matched ORDER BY "priceValue", id LIMIT v_limit OFFSET v_offset
+    )
+    SELECT (SELECT count(*)::int FROM matched),
+           coalesce((SELECT jsonb_agg(to_jsonb(paged) ORDER BY "priceValue", id) FROM paged), '[]'::jsonb)
+    INTO v_total, v_items;
+    RETURN public.dresswell_ok(jsonb_build_object('items', v_items, 'total', v_total, 'limit', v_limit, 'offset', v_offset));
+
   ELSIF p_op = 'findProductsByStyleCode' THEN
     WITH matched AS (
-      SELECT * FROM public."CatalogProduct"
-      WHERE "styleCode" = v_query->>'styleCode'
+      SELECT * FROM public."CatalogProduct" product
+      WHERE (CASE WHEN v_query->>'match' = 'keywords' THEN
+        jsonb_array_length(p_input->'terms') > 0 AND NOT EXISTS (
+          SELECT 1 FROM jsonb_array_elements(p_input->'terms') AS term(words)
+          WHERE NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(term.words) AS word(token)
+            WHERE strpos(lower(concat_ws(' ', product.title, product.brand, product."styleCode")), word.token) > 0
+              OR EXISTS (SELECT 1 FROM public."ProductVariant" variant
+                WHERE variant."productId" = product.id AND strpos(lower(variant.color), word.token) > 0)
+          )
+        ) ELSE "styleCode" = v_query->>'styleCode' END)
         AND (v_query->>'brand' IS NULL OR brand = v_query->>'brand')
     ),
     paged AS (

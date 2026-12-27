@@ -3,6 +3,25 @@
 export const OPENAPI_CONTRACT = {
   "openapiVersion": "0.1.0-draft.2",
   "schemas": {
+    "AdviceInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turns"
+      ],
+      "properties": {
+        "turns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 9,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          }
+        }
+      }
+    },
     "CandidateInputFields": {
       "type": "object",
       "additionalProperties": false,
@@ -1032,6 +1051,58 @@ export const OPENAPI_CONTRACT = {
       }
     },
     {
+      "operation": "stylingAdvice",
+      "method": "POST",
+      "path": "/outfits/advice",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": {
+        "$ref": "#/components/schemas/AdviceInput"
+      }
+    },
+    {
+      "operation": "discoverProducts",
+      "method": "GET",
+      "path": "/catalog/discover",
+      "role": "member",
+      "status": 200,
+      "parameters": [
+        {
+          "name": "keyword",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          }
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          }
+        },
+        {
+          "name": "offset",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      ],
+      "bodySchema": null
+    },
+    {
       "operation": "parseStylingConditions",
       "method": "POST",
       "path": "/outfits/conditions",
@@ -1256,6 +1327,17 @@ export const OPENAPI_CONTRACT = {
       "role": "member",
       "status": 200,
       "parameters": [
+        {
+          "name": "match",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "keywords"
+            ]
+          }
+        },
         {
           "name": "styleCode",
           "in": "query",

@@ -392,7 +392,7 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
 elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
   echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
 elif [[ "$DEPLOY_MODE" == full ]]; then
-  echo "  Pure AIDAP Edge mode active: 37 client API endpoints + product-pool run natively in AIDAP api-proxy."
+  echo "  Pure AIDAP Edge mode active: 39 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else
   echo "  Infrastructure only: no API workspace in this checkout."
 fi

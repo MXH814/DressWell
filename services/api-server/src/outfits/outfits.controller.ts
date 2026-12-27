@@ -6,7 +6,7 @@ import { Api, Call, Input, Schema } from '../http/contract';
 import { found, invalid, Problem } from '../http/errors';
 import { lockedSlot, resolveSlots, Slot, slotRelations, sourceFields, storedSlot, uniqueItems } from './slots';
 import { buildSuggestion, suggestionContext } from './suggestions';
-import { chooseOutfit, parseConditions } from '../stylist.generated';
+import { chooseOutfit, parseConditions, stylingAdvice } from '../stylist.generated';
 import { config } from '../config';
 
 function summary(row: Outfit, assets: (string | null)[]): Schema['OutfitSummary'] {
@@ -38,6 +38,11 @@ function feedbackView(row: TryOnFeedback): Schema['Feedback'] {
 @Controller()
 export class OutfitsController {
   constructor(private readonly db: Db) {}
+
+  @Api('stylingAdvice')
+  async advice(@Input() { body }: Call<'stylingAdvice'>) {
+    return { reply: await stylingAdvice(config.chat, body.turns) };
+  }
 
   @Api('parseStylingConditions')
   async parse(@Input() { body }: Call<'parseStylingConditions'>) {

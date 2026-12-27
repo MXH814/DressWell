@@ -27,6 +27,8 @@ export async function checkCatalog(owner, other, item, product) {
   const { styleCode, variantId } = product;
   const found = await call('findProductsByStyleCode', { query: { styleCode, brand: '课程样本' } });
   assert.equal(found.items[0].productId, product.id);
+  const partial = await call('findProductsByStyleCode', { query: { styleCode: '课程 ' + styleCode.slice(-12), match: 'keywords' } });
+  assert.ok(partial.items.some(row => row.productId === product.id && row.styleCode === styleCode));
   const none = await call('findProductsByStyleCode', { query: { styleCode: styleCode.slice(0, -3) } });
   assert.equal(none.total, 0);
   assert.equal(none.styleCode, styleCode.slice(0, -3));

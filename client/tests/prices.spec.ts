@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('filters by size, updates coupon order and keeps the original outfit', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: /只换鞋/ }).click();
   await page.getByRole('button', { name: '同款比价' }).click();
   await expect(page.getByText('课程模拟数据')).toBeVisible();
@@ -28,14 +28,17 @@ test('filters by size, updates coupon order and keeps the original outfit', asyn
 });
 
 test('a failed style search retains input and removes stale results', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '同款比价' }).click();
-  const code = page.getByRole('textbox', { name: '款号' });
+  const code = page.getByRole('textbox', { name: '搜索商品' });
   await code.fill('NONE');
-  await page.getByText('查询').click();
+  await page.getByText('搜索').click();
   await expect(page.getByRole('status')).toContainText('未找到');
   await expect(code).toHaveValue('NONE');
   await expect(page.getByText('最低到手价')).toHaveCount(0);
+  await code.fill('通勤 夹克');
+  await code.press('Enter');
+  await expect(page.getByText('最低到手价')).toBeVisible();
   await code.fill('dw-101');
   await code.press('Enter');
   await expect(page.getByText('最低到手价')).toBeVisible();

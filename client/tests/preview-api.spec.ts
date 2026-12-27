@@ -38,7 +38,7 @@ async function connect(page: Page, swap: (route: Route) => Promise<void>, initia
     expect(body).toEqual({ occasion: '日常', manualConditions: [] });
     return result(route, initial);
   });
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByRole('button', { name: '连接个人衣橱' }).click();
   await page.getByLabel('邮箱').fill('member@example.test');
@@ -60,7 +60,7 @@ test('requires confirmation and a member account before requesting private data'
     previews++;
     return result(route, []);
   });
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByRole('button', { name: '连接个人衣橱' }).click();
   await page.getByLabel('邮箱').fill('member@example.test');

@@ -23,7 +23,7 @@ test('anonymous examples use only the public endpoint and preserve the local out
     await route.fulfill({ json: envelope([first, second]) });
   });
   await page.route(second.slots[0].imageUrl, route => route.fulfill({ status: 404 }));
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: /只换鞋/ }).click();
   await page.getByRole('button', { name: /公开示例/ }).click();
   await expect(page.getByRole('img', { name: '雨天通勤，白衬衫' })).toBeVisible();
@@ -52,7 +52,7 @@ test('empty or failed responses allow retry and never show private detail', asyn
       default: return route.fulfill({ json: envelope([first]) });
     }
   });
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: /公开示例/ }).click();
   const retry = page.getByRole('button', { name: '重新加载' });
   await expect(page.getByRole('status')).toContainText('暂时没有');

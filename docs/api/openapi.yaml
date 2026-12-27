@@ -416,6 +416,39 @@ paths:
           $ref: '#/components/responses/Measurements'
         default:
           $ref: '#/components/responses/Error'
+  /outfits/advice:
+    post:
+      tags: [Outfits]
+      operationId: stylingAdvice
+      summary: 结合最近几轮对话提供穿搭建议
+      x-release: v0.2
+      x-uc: [UC-15]
+      requestBody:
+        $ref: '#/components/requestBodies/Advice'
+      responses:
+        '200':
+          $ref: '#/components/responses/Advice'
+        default:
+          $ref: '#/components/responses/Error'
+  /catalog/discover:
+    get:
+      tags: [Catalog]
+      operationId: discoverProducts
+      summary: 检索商品池历史采集记录，按采集价排序
+      x-release: v0.2
+      x-uc: [UC-09]
+      parameters:
+        - in: query
+          name: keyword
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 50 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          $ref: '#/components/responses/ShoppingResults'
+        default:
+          $ref: '#/components/responses/Error'
   /outfits/conditions:
     post:
       tags: [Outfits]
@@ -586,11 +619,14 @@ paths:
     get:
       tags: [Catalog]
       operationId: findProductsByStyleCode
-      summary: 按款号查找商品
-      description: 匹配经过核对的款号。无匹配时返回原查询款号和空列表。
+      summary: 按品牌、品名、颜色或款号查找商品
+      description: 默认精确匹配款号。match=keywords 时 styleCode 承载搜索词，分页结果中的 styleCode 为各商品的实际款号。
       x-release: v0.2
       x-uc: [UC-09]
       parameters:
+        - name: match
+          in: query
+          schema: { type: string, enum: [keywords] }
         - name: styleCode
           in: query
           required: true
@@ -1201,6 +1237,39 @@ components:
       type: array
       maxItems: 8
       items: { type: string, minLength: 1, maxLength: 60 }
+    AdviceInput:
+      type: object
+      additionalProperties: false
+      required: [turns]
+      properties:
+        turns:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items: { type: string, minLength: 1, maxLength: 600 }
+    Advice:
+      type: object
+      required: [reply]
+      properties:
+        reply: { type: [string, 'null'], maxLength: 600 }
+    ShoppingResults:
+      type: object
+      required: [items, offset, total]
+      properties:
+        offset: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, title, priceValue, platform, productUrl, sourceImageUrl]
+            properties:
+              id: { type: string }
+              title: { type: string }
+              priceValue: { type: number }
+              platform: { type: string }
+              productUrl: { type: string }
+              sourceImageUrl: { type: [string, 'null'] }
     GarmentRecognitionInput:
       type: object
       additionalProperties: false
@@ -1217,6 +1286,7 @@ components:
             - type: object
               required: [title, category, color]
               properties:
+                styleCode: { type: string, maxLength: 50 }
                 title: { $ref: '#/components/schemas/GarmentText' }
                 category: { $ref: '#/components/schemas/GarmentCategory' }
                 color: { $ref: '#/components/schemas/GarmentText' }
@@ -1789,6 +1859,15 @@ components:
                     unit: cm
                     basis: garment
                     form: flat_width
+    Advice:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdviceInput'
+          examples:
+            sample:
+              value: { turns: [面试怎么搭] }
     GarmentRecognition:
       required: true
       content:
@@ -2424,6 +2503,40 @@ components:
                       basis: garment
                       form: flat_width
                 error: null
+    Advice:
+      description: 搭配师回答，模型不可用时为空
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Advice'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { reply: 建议选择衬衫和深色长裤。 }, error: null }
+    ShoppingResults:
+      description: 历史采集商品，仅供选品参考
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ShoppingResults'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { items: [], total: 0, offset: 0 }, error: null }
     GarmentRecognition:
       description: 识别本人已上传的衣物照片，失败时 garment 为 null
       headers:

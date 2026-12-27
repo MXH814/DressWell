@@ -1,10 +1,12 @@
-import { Pencil } from 'lucide-react';
+import { Camera, Pencil } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, privateImageUrl, withSession, type Session } from './previewApi';
+import { usePrivatePhoto } from './PrivatePhotos';
+import { ApiError, withSession, type Session } from './previewApi';
 import { categories, listItems, recognizePhoto, saveItem, updateItem, type Draft, type Garment, type Item, type PhotoUpload } from './wardrobeApi';
 import './wardrobe.css';
 
 type Props = {
+  create?: boolean;
   session: Session;
   onRefresh: (next: Session) => void;
   onExpired: () => void;
@@ -16,16 +18,23 @@ function sameTags(left: string[] | undefined, right: string[] | undefined) {
   return left.length === right.length && left.every((tag, i) => tag === right[i]);
 }
 
-export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
+export function Wardrobe({create, session, onRefresh, onExpired, onBack}: Props) {
   const [items, setItems] = useState<Item[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(0);
   const [loaded, setLoaded] = useState(false);
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [editing, setEditing] = useState<Item | 'new' | null>(null);
+  const [editing, setEditing] = useState<Item | 'new' | null>(create ? 'new' : null);
   const existing = editing && editing !== 'new' ? editing : undefined;
   const [photo, setPhoto] = useState<PhotoUpload>();
+  const [thumbnail, setThumbnail] = useState('');
+  useEffect(() => {
+    if (!photo) { setThumbnail(''); return; }
+    const url = URL.createObjectURL(photo.file);
+    setThumbnail(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
   const [automatic, setAutomatic] = useState(false);
   const [manual, setManual] = useState<Partial<Garment>>({});
   const [detected, setDetected] = useState<Garment>();
@@ -58,9 +67,10 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
       setItems([...merged.values()]);
       setNextOffset(end < page.total && merged.size < page.total ? end : null);
       setLoaded(true);
+      if (!loaded && changed) setMessage(message);
     });
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { if (!editing && !loaded) load(); }, [editing]);
 
   function open(item: Item | 'new' | null) {
     pending.current = null;
@@ -107,7 +117,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
     void run(token => recognizePhoto(token, upload), garment => {
       if (!garment) return setMessage('暂时无法识别，请手动填写。');
       setDetected(garment);
-      setMessage('已识别 · ' + garment.title + ' · ' + garment.color + ' · ' + categories[garment.category]);
+      setMessage('已识别');
     });
   }
 
@@ -136,7 +146,7 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
 
   return <main className="studio wardrobe">
     <header>
-      <button className="text-button" disabled={busy} onClick={() => editing ? open(null) : onBack(changed)}>
+      <button className="text-button" disabled={busy} onClick={() => editing && !(create && !loaded) ? open(null) : onBack(changed)}>
         ‹ {editing ? '取消' : '返回试搭'}
       </button>
       {!editing && loaded && <button className="text-button" disabled={busy} onClick={() => open('new')}>＋ 登记衣物</button>}
@@ -149,8 +159,10 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
           onChange={e => {
             setAutomatic(e.target.checked);
             if (e.target.checked && photo) recognize(photo);
-          }} />选图后发送给 AI 自动识别</label>
-        <label>照片（选填）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy}
+          }} />用 AI 自动识别</label>
+        <label className="photo-select">
+          {thumbnail ? <img src={thumbnail} alt="所选单品"/> : <Camera/>}
+          {photo ? '更换照片' : '拍照或选照片'}<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy}
           onChange={e => {
             const file = e.target.files?.[0];
             const upload = file && { file, key: crypto.randomUUID() };
@@ -190,10 +202,8 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
         {loaded && items.length === 0 && <p className="hint">还没有衣物</p>}
         <ul className="rack">{items.map(item => {
           const available = item.wearability === 'wearable';
-          const image = privateImageUrl(item.image?.signedUrl);
           return <li key={item.itemId}>
-            {image ? <img src={image} alt="" referrerPolicy="no-referrer" /> :
-              <span className="swatch">{categories[item.category]}</span>}
+            <ItemPhoto item={item} />
             <button className="edit-item" disabled={busy} onClick={() => open(item)}>
               <strong>{item.title}</strong><small>{categories[item.category]}{item.color && ' · ' + item.color}</small>
               <Pencil aria-label="编辑" />
@@ -212,4 +222,10 @@ export function Wardrobe({session, onRefresh, onExpired, onBack}: Props) {
       </>}
     </section>
   </main>;
+}
+
+function ItemPhoto({ item }: { item: Item }) {
+  const { url, onError } = usePrivatePhoto(item.image);
+  return url ? <img src={url} onError={onError} alt="" referrerPolicy="no-referrer" /> :
+    <span className="swatch">{categories[item.category]}</span>;
 }

@@ -1,4 +1,4 @@
-import { ApiError, request } from './previewApi';
+import { ApiError, request, type Slot } from './previewApi';
 
 export const categories = {
   top: '上装', bottom: '下装', outerwear: '外套', dress: '连衣裙',
@@ -12,7 +12,7 @@ export type Item = {
   color?: string | null;
   sceneTags?: string[];
   wearability: 'wearable' | 'unavailable' | 'returned';
-  image: { signedUrl: string | null } | null;
+  image: Slot['image'];
 };
 type Page = { items: Item[]; total: number };
 export type Draft = {
@@ -25,7 +25,7 @@ export type Draft = {
 };
 
 export type PhotoUpload = { file: File; key: string; assetId?: string };
-export type Garment = { title: string; color: string; category: Category };
+export type Garment = { styleCode?: string; title: string; color: string; category: Category };
 
 function validItem(item: Item) {
   return typeof item?.itemId === 'string' && item.itemId.length > 0 &&
@@ -45,7 +45,7 @@ export async function listItems(token: string, offset: number): Promise<Page> {
   return page;
 }
 
-async function uploadPhoto(token: string, photo: PhotoUpload): Promise<string> {
+export async function uploadPhoto(token: string, photo: PhotoUpload, sourceType: 'wardrobe_photo' | 'candidate_screenshot' = 'wardrobe_photo'): Promise<string> {
   if (photo.assetId) return photo.assetId;
   const { file, key } = photo;
   if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) || !file.size || file.size > 15 * 1024 * 1024) {
@@ -54,7 +54,7 @@ async function uploadPhoto(token: string, photo: PhotoUpload): Promise<string> {
   let ticket;
   try {
     ticket = await request('assets/images/upload-url', {
-      contentType: file.type, sizeBytes: file.size, sourceType: 'wardrobe_photo',
+      contentType: file.type, sizeBytes: file.size, sourceType,
     }, token, 'POST', key);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'UPLOAD_ALREADY_COMPLETED' && error.details?.assetId) {
