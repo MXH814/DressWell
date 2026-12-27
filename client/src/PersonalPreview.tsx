@@ -3,6 +3,7 @@ import { DisplayForm } from './Mannequin';
 import { ApiError, startSession, suggest, withSession } from './previewApi';
 import type { Conditions, Session, Slot, Suggestion } from './previewApi';
 import { Wardrobe } from './Wardrobe';
+import { PriceComparison } from './PriceComparison';
 import { labels, layerBoxes } from './outfitLayers';
 
 function OutfitForm({ slots }: { slots: Slot[] }) {
@@ -25,6 +26,7 @@ const empty: Suggestion = { slots: [], reasons: [], missing: [] };
 
 export function PersonalPreview({ onClose }: { onClose: () => void }) {
   const [managing, setManaging] = useState(false);
+  const [pricing, setPricing] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [conditions, setConditions] = useState(daily);
   const [editing, setEditing] = useState(false);
@@ -42,6 +44,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     setConditions(daily);
     setEditing(false);
     setManaging(false);
+    setPricing(false);
     setMessage(reason);
   }
 
@@ -94,6 +97,10 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
     void load(undefined, { occasion, manualConditions });
   }
 
+  if (session && pricing) {
+    return <PriceComparison onBack={() => setPricing(false)} member={{ session, onRefresh: setSession, onExpired: expire }} />;
+  }
+
   if (session && managing) {
     return <Wardrobe session={session} onRefresh={setSession} onExpired={expire} onBack={changed => {
       setManaging(false);
@@ -106,6 +113,7 @@ export function PersonalPreview({ onClose }: { onClose: () => void }) {
 
   return <main className="studio">
     <header><span className="brand">Dresswell<span>.</span></span>
+      {session && !editing && <button className="text-button" disabled={busy} onClick={() => setPricing(true)}>同款比价</button>}
       <button className="text-button" onClick={onClose}>返回示例</button></header>
     <section className={session && !editing ? "personal connected" : "personal"}>
       <div className="closet-title">

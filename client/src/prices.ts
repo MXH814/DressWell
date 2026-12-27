@@ -48,15 +48,15 @@ export function compareSamples(variantId: string, useCoupons: boolean, offers = 
     if (offer.variantId !== variantId) reasons.push('规格不符');
     if (offer.expired) reasons.push('已失效');
     if (offer.soldOut) reasons.push('缺货');
-    if (useCoupons && offer.discountMinor === null) reasons.push('用券资格待核实');
+    const discountMinor = useCoupons ? offer.discountMinor : 0;
+    if (discountMinor === null) reasons.push('用券资格待核实');
     if (offer.shippingMinor === null) reasons.push('运费待核实');
-    if (reasons.length) {
-      excluded.push({ ...offer, reasons });
+    if (reasons.length || discountMinor === null || offer.shippingMinor === null) {
+      excluded.push({ ...offer, discountMinor, reasons });
       continue;
     }
-    const discount = useCoupons ? offer.discountMinor ?? 0 : 0;
-    const payableMinor = offer.listPriceMinor - discount + (offer.shippingMinor ?? 0);
-    valid.push({ ...offer, discountMinor: discount, payableMinor });
+    const payableMinor = offer.listPriceMinor - discountMinor + offer.shippingMinor;
+    valid.push({ ...offer, discountMinor, payableMinor });
   }
   valid.sort((a, b) => a.payableMinor - b.payableMinor || a.quoteId.localeCompare(b.quoteId));
   return { valid, excluded, platformCount: new Set(valid.map(offer => offer.platform)).size };

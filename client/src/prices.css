@@ -1,14 +1,17 @@
-.results { min-height: 0; overflow-y: auto; padding: 12px 0; }
+.results { min-height: 0; min-width: 0; overflow-y: auto; overflow-wrap: anywhere; padding: 12px 0; }
 .results h2 { font-size: 18px; }
 .results form, .price-title, .specs { display: flex; align-items: center; gap: 8px; }
 .results form { margin: 10px 0 16px; }
 .results form input { flex: 1; min-width: 0; padding: 10px; background: white; border: 1px solid #c9c8bc; border-radius: 5px; font: inherit; }
 .results form button:disabled { opacity: .55; }
+.product-picker { display: flex; gap: 8px; margin-bottom: 12px; }
+.product-picker select { flex: 1; min-width: 0; min-height: 42px; background: white; border: 1px solid #c9c8bc; border-radius: 5px; }
 .price-title { justify-content: space-between; }
+.price-title label { white-space: nowrap; }
 .price-title label, .mode, .results summary { font-size: 13px; }
 .price-title input { accent-color: #713f4b; vertical-align: middle; }
-.specs { margin: 8px 0 12px; }
-.specs button { flex: 1; padding: 9px 0; border-radius: 5px; font-size: 14px; background: #efeee8; border: 1px solid transparent; }
+.specs { margin: 8px 0 12px; flex-wrap: wrap; }
+.specs button { flex: 1 0 76px; padding: 9px 4px; border-radius: 5px; font-size: 14px; background: #efeee8; border: 1px solid transparent; }
 .specs [aria-pressed=true] { color: #653344; border-color: currentColor; background: #fbf3f4; }
 .mode { line-height: 1.4; color: #67645a; }
 .results :is(ol,ul) { list-style: none; padding: 0; margin: 6px 0 0; }
@@ -16,6 +19,8 @@
 .results li > small { grid-column: 1 / -1; }
 .source strong, .source small, .payable strong { display: block; }
 .source strong { font-weight: 550; font-size: 14px; }
+.source a, .refresh-price { color: #713f4b; text-underline-offset: 3px; }
+.refresh-price { width: 100%; background: #efeee8; border-radius: 5px; }
 .payable { text-align: right; }
 .payable strong { font-size: 21px; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .results ol li:first-child .payable strong { color: #713f4b; }
