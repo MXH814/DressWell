@@ -13,7 +13,6 @@ export interface StorageAsset {
   objectKey: string;
   mimeType: string | null;
   sizeBytes: number | null;
-  sourceType: string;
   uploadStatus: string;
   bucketName: string | null;
 }
@@ -66,7 +65,7 @@ export class EdgeStorage {
     private readonly bucket: string,
   ) {}
 
-  private async request(path: string, body?: object, full = false): Promise<Response> {
+  private async request(path: string, body?: object): Promise<Response> {
     const res = await fetch(`${this.supabaseUrl}/storage/v1${path}`, {
       method: body ? "POST" : "GET",
       headers: {
@@ -74,7 +73,7 @@ export class EdgeStorage {
         apikey: this.serviceRoleKey,
         ...(body
           ? { "Content-Type": "application/json" }
-          : full ? {} : { Range: "bytes=0-31" }),
+          : { Range: "bytes=0-31" }),
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(5000),
@@ -96,11 +95,6 @@ export class EdgeStorage {
   private fullUrl(path: string): string {
     if (!path.startsWith("/object/")) serviceUnavailable();
     return `${this.supabaseUrl}/storage/v1${path}`;
-  }
-
-  readPhoto(asset: StorageAsset, actor: Actor) {
-    if (!asset.objectKey.startsWith('users/' + actor.authUserId + '/')) notFound();
-    return this.request('/object/authenticated/' + this.bucket + '/' + asset.objectKey, undefined, true);
   }
 
   async issueUploadTicket(asset: StorageAsset) {

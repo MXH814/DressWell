@@ -5,7 +5,6 @@
 /services/api-server/node_modules/
 /services/api-server/dist/
 /services/api-server/src/http/openapi.d.ts
-/services/api-server/src/stylist.generated.ts
 /services/api-server/src/search.generated.ts
 /services/api-server/.env
 /.env

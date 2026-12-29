@@ -1,5 +1,3 @@
-import { modelConfig } from './stylist.generated';
-
 function required(key: string) {
   const value = process.env[key]?.trim();
   if (!value) throw new Error('Missing ' + key);
@@ -7,8 +5,6 @@ function required(key: string) {
 }
 
 export const config = {
-  vision: modelConfig(name => process.env[name], 'VISION'),
-  chat: modelConfig(name => process.env[name], 'CHAT'),
   supabase: required('SUPABASE_URL').replace(/\/+$/, ''),
   anon: required('SUPABASE_ANON_KEY'),
   service: required('SUPABASE_SERVICE_ROLE_KEY'),
