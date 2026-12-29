@@ -1,10 +1,11 @@
 import { Controller } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { config } from '../config';
+import { config, memberModel } from '../config';
 import { Db } from '../db';
 import { Api, Call, Input } from '../http/contract';
 import { found } from '../http/errors';
-import { imageRef, Storage } from './storage';
+import { recognizeGarment } from '../stylist.generated';
+import { imageRef, ownedImage, Storage } from './storage';
 
 @Controller()
 export class AssetsController {
@@ -39,6 +40,12 @@ export class AssetsController {
       await this.db.imageAsset.update({ where, data: { uploadStatus: 'uploaded' } });
     }
     return { assetId: asset.id, uploadStatus: 'uploaded', imageRef: imageRef(asset.id) };
+  }
+
+  @Api('recognizeGarment')
+  async recognize(@Input() { actor, token, body }: Call<'recognizeGarment'>) {
+    const asset = await ownedImage(this.db, actor.userId, body.assetId, 'wardrobe_photo');
+    return { garment: await recognizeGarment(memberModel(actor.role, token, 'vision'), asset, () => this.storage.readPhoto(asset, actor)) };
   }
 
   @Api('signImageReads')

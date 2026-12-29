@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { AssetsController } from './assets/assets.controller';
 import { Storage } from './assets/storage';
 import { config } from './config';
+import { AdvisorController } from './advisor.controller';
 import { Db } from './db';
 import { ApiInterceptor } from './http/api.interceptor';
 import { Api, Schema } from './http/contract';
@@ -63,7 +64,7 @@ class PublicController {
 
 @Module({
   controllers: [
-    PublicController, AuthController, AssetsController, WardrobeController, CandidatesController,
+    PublicController, AdvisorController, AuthController, AssetsController, WardrobeController, CandidatesController,
     OutfitsController, CatalogController, PricesController,
   ],
   providers: [Db, Identity, Storage, { provide: APP_INTERCEPTOR, useClass: ApiInterceptor }],

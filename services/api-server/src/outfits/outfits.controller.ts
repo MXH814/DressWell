@@ -5,7 +5,9 @@ import { Db, page, paged, Tx } from '../db';
 import { Api, Call, Input, Schema } from '../http/contract';
 import { found, invalid, Problem } from '../http/errors';
 import { lockedSlot, resolveSlots, Slot, slotRelations, sourceFields, storedSlot, uniqueItems } from './slots';
-import { suggest } from './suggestions';
+import { buildSuggestion, suggestionContext } from './suggestions';
+import { chooseOutfit, parseConditions, stylingAdvice } from '../stylist.generated';
+import { memberModel } from '../config';
 
 function summary(row: Outfit, assets: (string | null)[]): Schema['OutfitSummary'] {
   const previews = assets.flatMap(id => id ? [imageRef(id)!] : []).slice(0, 3);
@@ -37,9 +39,25 @@ function feedbackView(row: TryOnFeedback): Schema['Feedback'] {
 export class OutfitsController {
   constructor(private readonly db: Db) {}
 
+  @Api('stylingAdvice')
+  async advice(@Input() { actor, token, body }: Call<'stylingAdvice'>) {
+    return { reply: await stylingAdvice(memberModel(actor.role, token, 'chat'), body.turns) };
+  }
+
+  @Api('parseStylingConditions')
+  async parse(@Input() { actor, token, body }: Call<'parseStylingConditions'>) {
+    if (!body.text.trim()) invalid('text', '请描述穿搭需求。');
+    return { conditions: await parseConditions(memberModel(actor.role, token, 'chat'), body.text) };
+  }
+
   @Api('suggestOutfit')
-  preview(@Input() { actor, body }: Call<'suggestOutfit'>) {
-    return this.db.$transaction(tx => suggest(tx, actor.userId, body), { isolationLevel: 'RepeatableRead' });
+  async preview(@Input() { actor, token, body }: Call<'suggestOutfit'>) {
+    const { slots, items } = await this.db.$transaction(tx => suggestionContext(tx, actor.userId, body),
+      { isolationLevel: 'RepeatableRead' });
+    if (!body.useAI) return buildSuggestion(slots, items, body);
+    // Model latency must not hold a database transaction or change a locked draft.
+    const model = slots.length || body.replacePosition ? undefined : memberModel(actor.role, token, 'chat');
+    return chooseOutfit(model, body, items, candidates => buildSuggestion([...slots], candidates, body));
   }
 
   @Api('saveOutfit')

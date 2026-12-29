@@ -1,6 +1,6 @@
 import { matchesSearch } from '../../supabase/functions/api-proxy/search';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, Heart, Plus, Search, ShoppingBag, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Camera, Check, Heart, Plus, Search, ShoppingBag, X } from 'lucide-react';
 import { ApiError, request, privateImageUrl, withSession } from './previewApi';
 import { categories, listItems, type Category, type Item } from './wardrobeApi';
 import { validCandidate } from './collection/api';
@@ -16,7 +16,7 @@ import coat from './assets/coat.webp';
 import slacks from './assets/slacks.webp';
 import moccasin from './assets/moccasin.webp';
 
-export type Page = 'home' | 'shop' | 'mix' | 'closet' | 'likes' | 'demo' | 'saved' | 'candidates' | 'prices';
+export type Page = 'home' | 'shop' | 'mix' | 'closet' | 'chat' | 'camera' | 'likes' | 'demo' | 'saved' | 'candidates' | 'prices' | 'advisor';
 type Listing = Omit<typeof archive[number], 'sourceImageUrl'> & { sourceImageUrl: string | null };
 export type Piece = { id: string; name: string; color: string; category: Category; image: string; query: string; listing?: Listing };
 const pieces: Piece[] = [
@@ -68,11 +68,11 @@ function stored(name: string): Piece[] {
 
 type Props = {
   page: Page; member: Member | null; go: (page: Page) => void; keyword: string; setKeyword: (s:string) => void;
-  pendingItem?: Piece; setPendingItem: (value?: Piece) => void;
+  pendingItem?: Piece; setPendingItem: (value?: Piece) => void; ask: (text:string) => void;
   selected: string[]; setSelected: (ids:string[]) => void; prices: (code:string) => void;
-  search: (term:string) => void;
+  search: (term:string) => void; camera: () => void;
 };
-export function Store({page, member, pendingItem, setPendingItem, go, keyword, setKeyword, selected, setSelected, prices, search}: Props) {
+export function Store({page, member, pendingItem, setPendingItem, ask, go, keyword, setKeyword, selected, setSelected, prices, search, camera}: Props) {
   const [mine, setMine] = useState(false);
   const [closet, setCloset] = useState<Item[]>([]);
   const [stockState, setStockState] = useState('');
@@ -254,7 +254,7 @@ export function Store({page, member, pendingItem, setPendingItem, go, keyword, s
     {shopping && <section className="find-panel">
       <form onSubmit={e => {e.preventDefault(); setKeyword(term.trim());}}>
         <Search/><input aria-label="搜索商品" placeholder="搜索品牌、品名或颜色" value={term} maxLength={50} onChange={e => setTerm(e.target.value)}/>
-        <button className="solid">搜索</button>
+        <button aria-label="拍照找款" type="button" onClick={camera}><Camera/></button><button className="solid">搜索</button>
       </form>
       <div className="shortcuts">{['阿迪达斯','耐克','夹克','运动鞋'].map(q => <button key={q} onClick={()=>search(q)}>{q}</button>)}
         </div><div className="shop-links"><button onClick={() => prices(term.trim())}>同款比价<ArrowUpRight/></button>
@@ -266,9 +266,8 @@ export function Store({page, member, pendingItem, setPendingItem, go, keyword, s
         aria-label={'移除'+p.name} onClick={() => setSelected(selected.filter(id => p.id !== id))}><Photo item={p}/><X/></button>)}
         {!outfit.length && <span>选择一件单品开始搭配</span>}
       </div>
-      <div className="mix-links">
-        <button className="solid" onClick={() => go('closet')}>{member ? '管理我的衣橱' : '用我的衣橱试搭'}</button>
-      </div>
+      <div className="mix-links"><button onClick={() => go('closet')}>{member ? '管理我的衣橱' : '用我的衣橱试搭'}</button>
+        <button onClick={() => ask(outfit.length ? '我选了' + outfit.map(p => p.name.slice(0,26)).join('、') + '，怎么搭更合适？' : '')} className="solid">问搭配师 <ArrowRight/></button></div>
     </section>{collection}</div> : collection}
     {detail && <dialog className="detail" ref={dialog} onClose={() => setDetail(undefined)}>
       <button className="dismiss" aria-label="关闭" onClick={() => dialog.current?.close()}><X/></button>

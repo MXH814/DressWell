@@ -19,6 +19,7 @@ tags:
   - name: Assets
   - name: Wardrobe
   - name: Outfits
+  - name: Advisor
   - name: Candidates
   - name: Catalog
   - name: Prices
@@ -73,6 +74,8 @@ x-request-rules:
       扩充枚举时确认已经发布的客户端能处理新值。客户端读取响应时忽略未使用的新字段。
     usage: 客户端 SDK、类型生成和调试工具以 paths 和 components 为输入。x-release 标明首次交付的产品增量。
 x-error-codes:
+  ADVISOR_SNAPSHOT_STALE: { status: 409, clientAction: 载入最新结果后重新选择商品。 }
+  ADVISOR_INDEX_EMPTY: { status: 503, clientAction: 当前没有可检索的商品图，请改用文字或稍后再试。 }
   VALIDATION_ERROR:
     status: 400
     clientAction: 展示字段校验信息。
@@ -301,6 +304,21 @@ paths:
           $ref: '#/components/responses/SignedImages'
         default:
           $ref: '#/components/responses/Error'
+  /wardrobe/recognitions:
+    post:
+      tags: [Wardrobe]
+      operationId: recognizeGarment
+      summary: 识别本人已上传的衣物照片
+      description: 仅成员主动使用，返回建议供修改。模型未配置、超时或结果不可用时返回空建议，保留手填入口。
+      x-release: v0.2
+      x-uc: [UC-04, UC-20]
+      requestBody:
+        $ref: '#/components/requestBodies/GarmentRecognition'
+      responses:
+        '200':
+          $ref: '#/components/responses/GarmentRecognition'
+        default:
+          $ref: '#/components/responses/Error'
   /wardrobe/items:
     get:
       tags: [Wardrobe]
@@ -401,6 +419,20 @@ paths:
           $ref: '#/components/responses/Measurements'
         default:
           $ref: '#/components/responses/Error'
+  /outfits/advice:
+    post:
+      tags: [Outfits]
+      operationId: stylingAdvice
+      summary: 结合最近几轮对话提供穿搭建议
+      x-release: v0.2
+      x-uc: [UC-15]
+      requestBody:
+        $ref: '#/components/requestBodies/Advice'
+      responses:
+        '200':
+          $ref: '#/components/responses/Advice'
+        default:
+          $ref: '#/components/responses/Error'
   /catalog/discover:
     get:
       tags: [Catalog]
@@ -418,6 +450,21 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/ShoppingResults'
+        default:
+          $ref: '#/components/responses/Error'
+  /outfits/conditions:
+    post:
+      tags: [Outfits]
+      operationId: parseStylingConditions
+      summary: 从自然语言提取待确认的穿搭条件
+      description: 仅成员主动使用，返回建议供修改。模型未配置、超时或结果不可用时返回空建议，保留手填入口。
+      x-release: v0.2
+      x-uc: [UC-15]
+      requestBody:
+        $ref: '#/components/requestBodies/StylingConditions'
+      responses:
+        '200':
+          $ref: '#/components/responses/StylingConditions'
         default:
           $ref: '#/components/responses/Error'
   /outfits/suggestions:
@@ -506,6 +553,40 @@ paths:
           $ref: '#/components/responses/Outfit'
         '409':
           $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /advisor-turns:
+    post:
+      tags: [Advisor]
+      operationId: submitAdvisorTurn
+      summary: 发起搜款或基于上次可见结果追问
+      description: 首轮可附设备端图片特征。续轮仅传上一快照标识及新要求。价格以分为单位，仅代表历史采集记录。规格和优惠需要另行核实。
+      x-release: v0.2
+      x-uc: [UC-06, UC-12]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/AdvisorTurn'
+      responses:
+        '201':
+          $ref: '#/components/responses/AdvisorSnapshot'
+        default:
+          $ref: '#/components/responses/Error'
+  /advisor-snapshots/{snapshotId}:
+    get:
+      tags: [Advisor]
+      operationId: getAdvisorSnapshot
+      summary: 按原顺序恢复本人搜款快照
+      x-release: v0.2
+      x-uc: [UC-06, UC-12]
+      parameters:
+        - name: snapshotId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          $ref: '#/components/responses/AdvisorSnapshot'
         default:
           $ref: '#/components/responses/Error'
   /purchase-candidates:
@@ -829,6 +910,84 @@ components:
       required: true
       schema: { $ref: '#/components/schemas/SlotPosition' }
   schemas:
+    AdvisorTurnInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 240, pattern: '\S' }
+        previousSnapshotId: { type: string, format: uuid }
+        image:
+          type: object
+          additionalProperties: false
+          required: [model, vector, box]
+          properties:
+            model: { type: string, enum: [mobilenet-v3-small-1] }
+            vector:
+              type: array
+              minItems: 1024
+              maxItems: 1024
+              items: { type: number, minimum: -1, maximum: 1 }
+            box:
+              description: 按左上角横坐标、纵坐标、宽、高排列的归一化选框。
+              type: array
+              minItems: 4
+              maxItems: 4
+              items: { type: number, minimum: 0, maximum: 1 }
+    AdvisorProduct:
+      type: object
+      additionalProperties: false
+      required: [productId, title, platform, url, image, priceMinor, shop, capturedAt, similarity, variants]
+      properties:
+        productId: { type: string }
+        title: { type: string }
+        platform: { type: string }
+        url: { type: string }
+        image: { type: [string, 'null'] }
+        priceMinor: { type: integer, minimum: 1 }
+        shop: { type: [string, 'null'] }
+        capturedAt: { type: [string, 'null'] }
+        similarity: { type: [number, 'null'] }
+        variants:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [variantId, size, color]
+            properties:
+              variantId: { type: string }
+              size: { type: string }
+              color: { type: string }
+    AdvisorSnapshot:
+      type: object
+      additionalProperties: false
+      required: [sessionId, snapshotId, turn, visual, filters, products, selected]
+      properties:
+        sessionId: { type: string, format: uuid }
+        snapshotId: { type: string, format: uuid }
+        turn: { type: integer, minimum: 1 }
+        visual: { type: boolean }
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            keyword: { type: string }
+            brand: { type: string }
+            color: { type: string }
+            size: { type: string }
+            platform: { type: string }
+            coupons: { type: boolean }
+            minMinor: { type: integer }
+            maxMinor: { type: integer }
+            sort: { type: string, enum: [price_asc, price_desc, relevance_desc] }
+        products:
+          type: array
+          maxItems: 12
+          items: { $ref: '#/components/schemas/AdvisorProduct' }
+        selected:
+          type: array
+          maxItems: 12
+          items: { $ref: '#/components/schemas/AdvisorProduct' }
     Id:
       type: string
       minLength: 1
@@ -1193,6 +1352,21 @@ components:
       type: array
       maxItems: 8
       items: { type: string, minLength: 1, maxLength: 60 }
+    AdviceInput:
+      type: object
+      additionalProperties: false
+      required: [turns]
+      properties:
+        turns:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items: { type: string, minLength: 1, maxLength: 600 }
+    Advice:
+      type: object
+      required: [reply]
+      properties:
+        reply: { type: [string, 'null'], maxLength: 600 }
     ShoppingResults:
       type: object
       required: [items, offset, total]
@@ -1211,6 +1385,44 @@ components:
               platform: { type: string }
               productUrl: { type: string }
               sourceImageUrl: { type: [string, 'null'] }
+    GarmentRecognitionInput:
+      type: object
+      additionalProperties: false
+      required: [assetId]
+      properties:
+        assetId: { $ref: '#/components/schemas/Id' }
+    GarmentRecognition:
+      type: object
+      required: [garment]
+      properties:
+        garment:
+          anyOf:
+            - type: 'null'
+            - type: object
+              required: [title, category, color]
+              properties:
+                styleCode: { type: string, maxLength: 50 }
+                title: { $ref: '#/components/schemas/GarmentText' }
+                category: { $ref: '#/components/schemas/GarmentCategory' }
+                color: { $ref: '#/components/schemas/GarmentText' }
+    StylingConditionsInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 300 }
+    StylingConditions:
+      type: object
+      required: [conditions]
+      properties:
+        conditions:
+          anyOf:
+            - type: 'null'
+            - type: object
+              required: [occasion, manualConditions]
+              properties:
+                occasion: { $ref: '#/components/schemas/Occasion' }
+                manualConditions: { $ref: '#/components/schemas/ManualConditions' }
     OutfitSuggestionInput:
       type: object
       additionalProperties: false
@@ -1220,8 +1432,7 @@ components:
       properties:
         useAI:
           type: boolean
-          deprecated: true
-          description: 兼容旧版客户端。服务端忽略此字段，统一按衣橱规则生成搭配。
+          description: 默认 false。仅在启用成员模型且用户主动选择时允许模型从可穿组合中选择。未启用、携带已有单品或指定替换位置时仍按规则计算。
         occasion: { $ref: '#/components/schemas/Occasion' }
         manualConditions: { $ref: '#/components/schemas/ManualConditions' }
         slots:
@@ -1234,6 +1445,8 @@ components:
       type: object
       required: [slots, reasons, missing]
       properties:
+        strategy: { type: string, enum: [rules, ai], description: 请求 AI 时标识实际使用的策略 }
+        aiReason: { type: string, minLength: 1, maxLength: 120, description: 模型给出的风格建议，独立于标签事实和缺项 }
         slots:
           type: array
           items: { $ref: '#/components/schemas/OutfitSlot' }
@@ -1662,6 +1875,16 @@ components:
         type: string
         example: private, no-store
   requestBodies:
+    AdvisorTurn:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AdvisorTurnInput' }
+          examples:
+            search:
+              value: { text: 找三百元以内的跑步鞋 }
+            followUp:
+              value: { text: 第二双，黑色42码，不用券, previousSnapshotId: 8dfb92e6-1c45-43e4-bec6-b62616071545 }
     Register:
       required: true
       content:
@@ -1761,6 +1984,33 @@ components:
                     unit: cm
                     basis: garment
                     form: flat_width
+    Advice:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdviceInput'
+          examples:
+            sample:
+              value: { turns: [面试怎么搭] }
+    GarmentRecognition:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GarmentRecognitionInput'
+          examples:
+            sample:
+              value: { assetId: asset_shirt }
+    StylingConditions:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/StylingConditionsInput'
+          examples:
+            sample:
+              value: { text: 下雨天步行通勤 }
     OutfitSuggestion:
       required: true
       content:
@@ -1768,6 +2018,8 @@ components:
           schema:
             $ref: '#/components/schemas/OutfitSuggestionInput'
           examples:
+            styled:
+              value: { occasion: 通勤, manualConditions: [需要步行], useAI: true }
             generate:
               value:
                 occasion: 通勤
@@ -1942,6 +2194,33 @@ components:
                 positions:
                   - bottom
   responses:
+    AdvisorSnapshot:
+      description: 该轮固定顺序、历史价格和用户选中的商品。空列表表示没有符合当前条件的记录。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AdvisorSnapshot' }
+          examples:
+            empty:
+              value:
+                success: true
+                requestId: req_search
+                error: null
+                data:
+                  sessionId: 51182b9f-6b56-415f-848f-526e2008aed7
+                  snapshotId: 8dfb92e6-1c45-43e4-bec6-b62616071545
+                  turn: 1
+                  visual: false
+                  filters: { maxMinor: 30000, keyword: 跑步鞋 }
+                  products: []
+                  selected: []
     Error:
       description: 请求失败。客户端依 HTTP 状态和 error.code 分流，带 requestId 定位问题。
       headers:
@@ -2376,6 +2655,23 @@ components:
                       basis: garment
                       form: flat_width
                 error: null
+    Advice:
+      description: 搭配师回答，模型不可用时为空
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Advice'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { reply: 建议选择衬衫和深色长裤。 }, error: null }
     ShoppingResults:
       description: 历史采集商品，仅供选品参考
       headers:
@@ -2393,6 +2689,44 @@ components:
           examples:
             sample:
               value: { success: true, requestId: req_example, data: { items: [], total: 0, offset: 0 }, error: null }
+    GarmentRecognition:
+      description: 识别本人已上传的衣物照片，失败时 garment 为 null
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GarmentRecognition'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { garment: { title: 白衬衫, color: 白色, category: top } }, error: null }
+            manual:
+              value: { success: true, requestId: req_example, data: { garment: null }, error: null }
+    StylingConditions:
+      description: 从自然语言提取待确认的穿搭条件，失败时 conditions 为 null
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StylingConditions'
+          examples:
+            sample:
+              value: { success: true, requestId: req_example, data: { conditions: { occasion: 通勤, manualConditions: [下雨, 需要步行] } }, error: null }
+            manual:
+              value: { success: true, requestId: req_example, data: { conditions: null }, error: null }
     OutfitSuggestion:
       description: 建议组合及缺项
       headers:
@@ -2413,6 +2747,8 @@ components:
                 success: true
                 requestId: req_example
                 data:
+                  strategy: ai
+                  aiReason: 长袖衬衫和深色牛仔裤搭在一起，风格简洁。
                   slots:
                     - position: top
                       source:

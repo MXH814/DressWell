@@ -3,6 +3,81 @@
 export const OPENAPI_CONTRACT = {
   "openapiVersion": "0.1.0-draft.2",
   "schemas": {
+    "AdviceInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turns"
+      ],
+      "properties": {
+        "turns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 9,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          }
+        }
+      }
+    },
+    "AdvisorTurnInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "\\S"
+        },
+        "previousSnapshotId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "model",
+            "vector",
+            "box"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "enum": [
+                "mobilenet-v3-small-1"
+              ]
+            },
+            "vector": {
+              "type": "array",
+              "minItems": 1024,
+              "maxItems": 1024,
+              "items": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              }
+            },
+            "box": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
+    },
     "CandidateInputFields": {
       "type": "object",
       "additionalProperties": false,
@@ -214,6 +289,18 @@ export const OPENAPI_CONTRACT = {
         "accessory",
         "other"
       ]
+    },
+    "GarmentRecognitionInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assetId"
+      ],
+      "properties": {
+        "assetId": {
+          "$ref": "#/components/schemas/Id"
+        }
+      }
     },
     "GarmentText": {
       "type": "string",
@@ -433,8 +520,7 @@ export const OPENAPI_CONTRACT = {
       },
       "properties": {
         "useAI": {
-          "type": "boolean",
-          "deprecated": true
+          "type": "boolean"
         },
         "occasion": {
           "$ref": "#/components/schemas/Occasion"
@@ -611,6 +697,20 @@ export const OPENAPI_CONTRACT = {
         "mapping": {
           "wardrobe": "#/components/schemas/OwnSlotSource",
           "candidate": "#/components/schemas/CandidateSlotSource"
+        }
+      }
+    },
+    "StylingConditionsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
         }
       }
     },
@@ -844,6 +944,17 @@ export const OPENAPI_CONTRACT = {
       }
     },
     {
+      "operation": "recognizeGarment",
+      "method": "POST",
+      "path": "/wardrobe/recognitions",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": {
+        "$ref": "#/components/schemas/GarmentRecognitionInput"
+      }
+    },
+    {
       "operation": "listWardrobeItems",
       "method": "GET",
       "path": "/wardrobe/items",
@@ -996,6 +1107,17 @@ export const OPENAPI_CONTRACT = {
       }
     },
     {
+      "operation": "stylingAdvice",
+      "method": "POST",
+      "path": "/outfits/advice",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": {
+        "$ref": "#/components/schemas/AdviceInput"
+      }
+    },
+    {
       "operation": "discoverProducts",
       "method": "GET",
       "path": "/catalog/discover",
@@ -1035,6 +1157,17 @@ export const OPENAPI_CONTRACT = {
         }
       ],
       "bodySchema": null
+    },
+    {
+      "operation": "parseStylingConditions",
+      "method": "POST",
+      "path": "/outfits/conditions",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": {
+        "$ref": "#/components/schemas/StylingConditionsInput"
+      }
     },
     {
       "operation": "suggestOutfit",
@@ -1144,6 +1277,46 @@ export const OPENAPI_CONTRACT = {
       "bodySchema": {
         "$ref": "#/components/schemas/UpdateSlotInput"
       }
+    },
+    {
+      "operation": "submitAdvisorTurn",
+      "method": "POST",
+      "path": "/advisor-turns",
+      "role": "member",
+      "status": 201,
+      "parameters": [
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "bodySchema": {
+        "$ref": "#/components/schemas/AdvisorTurnInput"
+      }
+    },
+    {
+      "operation": "getAdvisorSnapshot",
+      "method": "GET",
+      "path": "/advisor-snapshots/{snapshotId}",
+      "role": "member",
+      "status": 200,
+      "parameters": [
+        {
+          "name": "snapshotId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "bodySchema": null
     },
     {
       "operation": "listCandidates",

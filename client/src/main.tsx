@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowLeft, ChartNoAxesColumn, Heart, House, Layers, LogOut, Search, Shirt, UserRound } from 'lucide-react';
-import { ApiError, request, startSession, withSession, type Session } from './previewApi';
+import { ArrowLeft, Camera, ChartNoAxesColumn, Heart, House, Layers, LogOut, Search, Shirt, Sparkles, UserRound } from 'lucide-react';
+import { ApiError, request, startSession, withSession, type Session, type Conditions } from './previewApi';
 import { PrivatePhotos } from './PrivatePhotos';
 import { PersonalPreview } from './PersonalPreview';
 import { PriceComparison } from './PriceComparison';
 import { QuoteMaintenance } from './QuoteMaintenance';
 import { Demo } from './Demo';
 import { Store, type Page, type Piece } from './Store';
+import { Assistant } from './Assistant';
 import './studio.css';
 import './shop.css';
 
@@ -62,15 +63,15 @@ function Login({ onBack, onSuccess, reason, resumeStaff }: {
 
 const nav = [
   { id: 'home', label: '发现', Icon: House }, { id: 'shop', label: '选购', Icon: Search },
-  { id: 'mix', label: '试搭间', Icon: Layers },
+  { id: 'mix', label: '试搭间', Icon: Layers }, { id: 'chat', label: 'AI 搭配师', Icon: Sparkles },
   { id: 'closet', label: '我的衣橱', Icon: Shirt },
 ] as const;
-const pages: Page[] = ['home','shop','mix','closet','likes','demo','saved','candidates','prices'];
+const pages: Page[] = ['home','shop','mix','closet','chat','camera','likes','demo','saved','candidates','prices','advisor'];
 function current(): Page {
-  const id = location.hash.slice(1);
-  if (id === 'camera') return 'prices';
-  if (id === 'chat') return 'closet';
-  return pages.find(page => page === id) ?? 'home';
+  const id = location.hash.slice(1) as Page;
+  if (pages.includes(id)) return id;
+  return new URLSearchParams(location.search).get('advisor') === '1' ||
+    import.meta.env.VITE_ADVISOR_ENABLED === 'true' ? 'advisor' : 'home';
 }
 
 function App() {
@@ -80,20 +81,28 @@ function App() {
   const [resumeStaff, setResumeStaff] = useState(false);
   const [pendingItem, setPendingItem] = useState<Piece>();
   const [returnAfterLogin, setReturnAfterLogin] = useState<Page>('home');
+  const [context, setContext] = useState('');
   const [reason, setReason] = useState('');
+  const [look, setLook] = useState<Conditions>();
   const [keyword, setKeyword] = useState('');
   const [code, setCode] = useState('');
+  const [photo, setPhoto] = useState<File>();
+  const [chat, setChat] = useState<string[]>([]);
   const [from, setFrom] = useState<Page>('home');
   const [selected, setSelected] = useState<string[]>(['knit','denim','suede','bag']);
   useEffect(() => {
-    function pop() { setPage(current()); }
+    function pop() { setPage(current()); setLook(undefined); setPhoto(undefined); }
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
   function go(next: Page) {
+    if (next === 'chat' && page !== 'chat') setFrom(page);
+    if (next !== 'chat') setContext('');
+    if (next !== 'advisor') setPhoto(undefined);
     if (!session && page !== next) setReturnAfterLogin(page);
     if (page !== next) history.pushState(null, '', '#' + next);
     setPage(next);
+    setLook(undefined);
     setReason('');
     setResumeStaff(false);
     window.scrollTo(0, 0);
@@ -108,9 +117,11 @@ function App() {
   }
   function clear() {
     remember(null);
+    setChat([]);
     setPendingItem(undefined);
     setKeyword('');
     setCode('');
+    setLook(undefined);
     setSelected(['knit','denim','suede','bag']);
   }
   function logout() {
@@ -134,17 +145,20 @@ function App() {
     onExpired: () => { if (activeSession.current?.userId === session.userId) expired(); },
   };
   const home = () => go('home');
+  const camera = () => { setFrom(page); go('camera'); };
   if (!member && pendingItem) {
     return <Login reason={reason} resumeStaff={false} onBack={() => setPendingItem(undefined)} onSuccess={remember}/>;
   }
   if (member?.session.role === 'quote_maintainer') return <QuoteMaintenance member={member} exit={logout}/>;
   if (page === 'demo') return <Demo onHome={home} onMember={() => go('closet')}/>;
-  if (!member && ['closet','saved','candidates','prices'].includes(page)) {
+  if (!member && ['chat','camera','closet','saved','candidates','prices','advisor'].includes(page)) {
     return <Login resumeStaff={resumeStaff} onBack={() => go(returnAfterLogin)} onSuccess={remember} reason={reason}/>;
   }
-  if (member && (page === 'closet' || page === 'saved' || page === 'candidates')) {
+  if (member && (page === 'closet' || page === 'saved' || page === 'candidates' || page === 'advisor')) {
     return <PrivatePhotos member={member} key={member.session.userId}>
-      <PersonalPreview member={member} onHome={home} onSearch={search} openList={page === 'closet' ? undefined : page}/>
+      <PersonalPreview member={member} onHome={home} onChat={() => {setFrom('closet'); go('chat');}} onSearch={search} onPhoto={camera}
+        initialConditions={look} openList={page === 'saved' || page === 'candidates' ? page : undefined}
+         advisor={page === 'advisor'} initialPhoto={photo} onCloset={() => go('closet')}/>
     </PrivatePhotos>;
   }
   if (member && page === 'prices') return <PriceComparison member={member} query={code} onSearch={search} onBack={() => go(from)}/>;
@@ -156,15 +170,20 @@ function App() {
       <nav aria-label="主导航">{nav.map(({id,label,Icon}) => <button key={id} aria-current={id === page ? 'page' : undefined}
         onClick={() => id === 'shop' ? search('') : go(id)}><Icon/>{label}</button>)}</nav>
       <div className="utilities">
-        <button className="snap" onClick={() => prices('')} aria-label="查价格"><ChartNoAxesColumn/><span>查价格</span></button>
+        <button aria-label="查价格" title="查价格" onClick={() => prices('')}><ChartNoAxesColumn/></button>
+        <button className="snap" onClick={camera} aria-label="拍照比价"><Camera/><span>拍照比价</span></button>
         <button onClick={() => go('likes')} aria-label="我的收藏"><Heart fill={page === 'likes' ? 'currentColor' : 'none'}/></button>
         {member ? <button onClick={logout} aria-label="退出登录" title="退出登录"><LogOut/></button> :
           <button className="login-btn" onClick={() => go('closet')} aria-label="登录衣橱"><UserRound/><span>登录</span></button>}
       </div>
     </div></header>
-    <Store page={page} member={member} go={go} search={search} keyword={keyword} setKeyword={setKeyword}
-      pendingItem={pendingItem} setPendingItem={setPendingItem}
-      selected={selected} setSelected={setSelected} prices={prices}/>
+    {member && (page === 'camera' || page === 'chat') ?
+      <Assistant key={page} mode={page} onAdvisor={file => { setPhoto(file); go('advisor'); }} member={member} context={context} chat={chat} setChat={setChat} search={search} prices={prices}
+        onBack={() => go(from !== page && from !== 'prices' ? from : 'home')}
+        onLook={conditions => { go('closet'); setLook(conditions); }}/>
+      : <Store page={page} member={member} go={go} search={search} keyword={keyword} setKeyword={setKeyword}
+          pendingItem={pendingItem} setPendingItem={setPendingItem}
+          ask={text => { setContext(text); go('chat'); }} selected={selected} setSelected={setSelected} prices={prices} camera={camera}/>}
   </div>;
 }
 

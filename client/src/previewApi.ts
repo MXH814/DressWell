@@ -10,7 +10,7 @@ export type Slot = {
   image: { assetId: string; signedUrl: string | null; expiresAt: string | null } | null;
 };
 export type Conditions = { occasion: string; manualConditions: string[] };
-export type Suggestion = { slots: Slot[]; reasons: string[]; missing: { position: string; reason: string }[] };
+export type Suggestion = { strategy?: 'rules' | 'ai'; aiReason?: string; slots: Slot[]; reasons: string[]; missing: { position: string; reason: string }[] };
 
 export class ApiError extends Error {
   status: number;
@@ -49,7 +49,8 @@ export function apiUrl(path: string, configured: string = import.meta.env?.VITE_
 }
 
 export async function request(path: string, body: unknown, token?: string, method = 'POST', key?: string) {
-  const response = await fetch(apiUrl(path), {
+  const url = apiUrl(path);
+  const send = () => fetch(url, {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
@@ -59,7 +60,12 @@ export async function request(path: string, body: unknown, token?: string, metho
     body: JSON.stringify(body),
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(16000),
+    signal: AbortSignal.timeout(path === 'wardrobe/recognitions' ? 22000 : 16000),
+  });
+  // Retry only an interrupted read. Write retries require a deliberate user action.
+  const response = await send().catch(error => {
+    if (method !== 'GET' || !(error instanceof TypeError)) throw error;
+    return send();
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true || !result.data) {
@@ -117,7 +123,17 @@ export function sameSource(a: Source, b: Source) {
     b.type === 'candidate' && a.candidateId === b.candidateId;
 }
 
-export async function suggest(accessToken: string, conditions: Conditions, current?: Slot[]): Promise<Suggestion> {
+export async function parseConditions(token: string, text: string): Promise<Conditions> {
+  const { conditions } = await request('outfits/conditions', { text }, token);
+  const field = (v: unknown) => typeof v === 'string' && v.trim() && [...v].length <= 60;
+  if (!conditions || !field(conditions.occasion) || !Array.isArray(conditions.manualConditions) ||
+      conditions.manualConditions.length > 8 || !conditions.manualConditions.every(field)) {
+    throw new Error('未能提取条件，可直接手填。');
+  }
+  return conditions;
+}
+
+export async function suggest(accessToken: string, conditions: Conditions, current?: Slot[], useAI = false): Promise<Suggestion> {
   const body = {
     occasion: conditions.occasion, manualConditions: conditions.manualConditions,
     ...(current && {
@@ -129,7 +145,11 @@ export async function suggest(accessToken: string, conditions: Conditions, curre
       replacePosition: 'shoes',
     }),
   };
-  const data = await request('outfits/suggestions', body, accessToken) as Suggestion;
+  const assisted = useAI && !current;
+  const data = await request('outfits/suggestions', assisted ? { ...body, useAI: true } : body, accessToken) as Suggestion;
+  if (data.strategy === 'ai' && (!assisted || typeof data.aiReason !== 'string' || !data.aiReason.trim())) {
+    throw new Error('搭配建议不可用，请重新生成。');
+  }
   if (!Array.isArray(data.slots) || !data.slots.every(validSlot) ||
       new Set(data.slots.map(s => s.position)).size !== data.slots.length ||
       !Array.isArray(data.reasons) || !data.reasons.every(reason => typeof reason === 'string') ||
