@@ -14,7 +14,7 @@ import {
 import { PUBLIC_EXAMPLES } from "./examples.generated.ts";
 import { type Actor, EdgeStorage, type StorageAsset } from "./storage.ts";
 
-import { chooseOutfit, memberGatewayConfig, type MemberGateway, parseConditions, recognizeGarment, stylingAdvice } from "./stylist.ts";
+import { tryOnCapability, chooseOutfit, memberGatewayConfig, type MemberGateway, parseConditions, recognizeGarment, stylingAdvice } from "./stylist.ts";
 
 interface RpcEnvelope {
   ok: boolean;
@@ -394,6 +394,10 @@ export async function handleClientApi(
   let data: unknown;
 
   switch (match.operation) {
+    case "getTryOnCapability":
+      data = await tryOnCapability(env, actor?.role, token);
+      break;
+
     case "listPublicExamples":
       data = PUBLIC_EXAMPLES;
       break;

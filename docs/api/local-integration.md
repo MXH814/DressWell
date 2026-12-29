@@ -1,6 +1,6 @@
 # DressWell 服务端自测与客户端联调
 
-以 [OpenAPI 0.1.0-draft.2](openapi.yaml) 为准。服务端在 [services/api-server](../../services/api-server/) 中实现 41 个操作，构建时从契约生成 TypeScript 类型，运行时读取同一份契约注册路由、鉴权、校验参数并设置成功状态码。
+以 [OpenAPI 0.1.0-draft.2](openapi.yaml) 为准。服务端在 [services/api-server](../../services/api-server/) 中实现 42 个操作，构建时从契约生成 TypeScript 类型，运行时读取同一份契约注册路由、鉴权、校验参数并设置成功状态码。
 
 ## 先跑接口
 
@@ -64,9 +64,18 @@ PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
 
 Edge 和 NestJS 默认使用规则。启用时，在目标分支的服务端设置 `DRESSWELL_MEMBER_MODELS=true`。使用 GitHub Actions 部署时可在仓库变量中设置同名开关。留空时部署脚本保留 Edge 已有的分支设置，显式设置 `false` 可关闭。模型名由 `CHAT_MODEL_NAME` 与 `VISION_MODEL_NAME` 指定，默认 `bytedance/doubao-seed-2.0-mini`。
 
-服务端仅在鉴权通过后用本次成员令牌请求同分支 HTTPS 网关的 `/v1/chat/completions`，拒绝管理员密钥、匿名密钥、外部地址和重定向。模型只接收用户主动提交的内容。识图只读取本人已确认上传的衣橱照片，选搭只发送条件与候选单品摘要。模型请求限时 12 秒。未启用或模型失败时，识别、对话和条件提取返回空建议，选搭回到规则。
+服务端仅在鉴权通过后用本次成员令牌请求同分支 HTTPS 网关的 `/v1/chat/completions`，拒绝管理员密钥、匿名密钥、外部地址和重定向。模型只接收用户主动提交的内容。识图只读取本人已确认上传的衣橱照片，选搭只发送条件与候选单品摘要。上述对话和识图请求限时 12 秒。未启用或模型失败时，识别、对话和条件提取返回空建议，选搭回到规则。
 
 设备端以图搜款和采集价比较独立于模型开关。参见[索引准备和联调方法](../../tools/advisor/README.md)。
+
+### 四面试穿
+
+云端构建用 `VITE_SUPABASE_URL` 绑定当前分支，`npm run team` 使用同一个团队网关。设置 `DRESSWELL_TRY_ON=true` 后部署 [try-on 云函数](../../supabase/functions/try-on/index.ts)，保留 JWT 验证。函数使用 `MINIMAX_IMAGE_API_KEY`，或只在 `VISION_MODEL_BASE_URL` 精确指向 `https://api.minimax.cn/v1` 时复用该分支已有的视觉服务密钥。密钥只在云函数读取。修改开关后重新部署函数，确认新的执行实例已载入配置。
+
+1. 成员打开试穿时，`GET /functions/v1/try-on` 验证当前分支的登录令牌与有效成员身份，只返回配置状态、模型名和本分支地址。`ready` 不保证供应商当前有余额。
+2. 用户确认后，客户端重新编码本人照片和服饰图片，向同一分支 `POST /functions/v1/try-on` 发送一次。云端固定使用 [MiniMax 图片编辑接口](https://platform.minimax.cn/docs/api-reference/image-generation-h3-edits) 和 `MiniMax-H3-Image`。模型不接收私有资源签名链接。只请求一张 `1664x2496` 的 JPEG 四宫格，尺寸不符时 UI 保留整图。
+3. 函数在原有 `WriteReceipt` 表登记请求 UUID、分钟占位和模型名，不写入图片、链接或提示词。重复 UUID 或同一成员同一分钟内的第二次提交返回 409。按最近 24 小时的尝试数限流，每人 10 次，全分支 50 次。失败也可能占用一次尝试。函数等待供应商最长 285 秒，请求中断不自动重试。
+4. 未配置 `VITE_SUPABASE_URL` 的环境使用业务接口 `GET /api/v1/outfits/try-on/capability`。该路径仅在成员模型开关开启、分支网关实际列出 H3 图片编辑模型、客户端能独立核对分支时可用。该模式需要网关直接支持 `/v1/images/edits`，与已部署的云函数路径互斥。
 
 ## 客户端需要处理的结果
 
@@ -107,7 +116,7 @@ Edge 和 NestJS 默认使用规则。启用时，在目标分支的服务端设�
 
 共享云端默认采用**纯 AIDAP 一键部署模式**（无需额外开通 `veFaaS` / `Serverless APIG` 或设置 `UPSTREAM_API_BASE_URL`）：
 
-- [Edge 网关](../../supabase/functions/api-proxy/index.ts)直接承载全部 41 个 OpenAPI 客户端接口与 3 个 `/api/v1/product-pool/*` 维护接口；关键写操作与多表事务通过 [PostgreSQL 事务 RPC](../../infra/aidap/client-api.sql)（仅授予 `service_role`）在数据库单事务内完成 `User FOR UPDATE` 行锁与 `WriteReceipt` 幂等重放。
+- [Edge 网关](../../supabase/functions/api-proxy/index.ts)直接承载全部 42 个 OpenAPI 客户端接口与 3 个 `/api/v1/product-pool/*` 维护接口；关键写操作与多表事务通过 [PostgreSQL 事务 RPC](../../infra/aidap/client-api.sql)（仅授予 `service_role`）在数据库单事务内完成 `User FOR UPDATE` 行锁与 `WriteReceipt` 幂等重放。
 - 若后续需要切到已独立部署的 NestJS 上游，只需在 GitHub Actions 仓库密钥中配置 `UPSTREAM_API_BASE_URL`（不含 `/api/v1`，且与网关自身地址区分），`api-proxy` 会自动透明转发客户端接口并继续直连处理 `/api/v1/product-pool/*`，部署脚本默认不会调用 `ve vefaas`；仅当显式设置仓库变量 `DEPLOY_VEFAAS_API=true` 时才同步托管发布 `veFaaS`。
 - 发布结束后，部署门禁必须经统一网关读取 `GET /api/v1/health/ready`、`GET /api/v1/public/examples`（确认返回带单品的 `everyday-denim`）与 `GET /api/v1/product-pool/stats`，任一项不通过即失败退出。
 - `services/api-server` 保留为本地参考实现与离线目录同步工具。上表 147 次请求来自当时的 `api.test.mjs` 契约主流程。[CI](../../.github/workflows/check-aidap.yml#L162-L205)另用 `edge-parity.test.mjs` 直接对照 NestJS 和 Edge 的零元券、输入边界与快照一致性。默认模式下的历史样本排除由 `evidence.test.mjs` 检查，比价并发由 `pricing.mjs` 检查。

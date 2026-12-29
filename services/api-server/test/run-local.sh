@@ -140,6 +140,8 @@ fi
 
 if [[ -n "${CLIENT_DIR:-}" ]]; then
   mkdir -p "$scratch/client" "$scratch/supabase/functions/api-proxy"
+  mkdir -p "$scratch/supabase/functions/try-on"
+  cp "$root/supabase/functions/try-on/edit.ts" "$scratch/supabase/functions/try-on/"
   cp "$root/supabase/functions/api-proxy/search.ts" "$scratch/supabase/functions/api-proxy/"
   cp -R "$CLIENT_DIR"/{package.json,package-lock.json,index.html,src,tsconfig.json} "$scratch/client/"
   (cd "$scratch/client" && npm ci --no-audit --no-fund --prefer-offline)

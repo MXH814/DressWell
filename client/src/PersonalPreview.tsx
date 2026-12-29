@@ -1,4 +1,6 @@
 import { ArrowLeftRight, ArrowLeft, Bookmark, ShoppingBag, Plus, ChartNoAxesColumn, ChevronRight, LockKeyhole, Shirt, SlidersHorizontal } from 'lucide-react';
+import { TryOn } from './tryOn/TryOn';
+import { fromSlot } from './tryOn/images';
 import { Collection, type Entry } from './collection/Collection';
 import { usePrivatePhoto } from './PrivatePhotos';
 import type { Member } from './collection/shared';
@@ -222,6 +224,7 @@ export function PersonalPreview({ member, onHome, onChat, onSearch, onPhoto, ini
           </details>}
         </div>
         <div className="room-tools">
+          <TryOn member={member} garments={slots.map(fromSlot)} disabled={busy} />
           {slots.length > 0 && add}
           <button disabled={busy} onClick={onChat}>AI 搭配师</button>
           <button disabled={busy} onClick={() => setAdvising(true)}>拍照搜款</button>

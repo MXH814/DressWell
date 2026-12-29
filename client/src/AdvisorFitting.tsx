@@ -1,3 +1,6 @@
+import { TryOn } from './tryOn/TryOn';
+import { fromSlot } from './tryOn/images';
+import type { Member } from './collection/shared';
 import { useState } from 'react';
 import { Heart, Shirt } from 'lucide-react';
 import { getPrices, type Prices } from './priceApi';
@@ -7,6 +10,7 @@ import { category, money, publicUrl, type Listing } from './advisor';
 
 export type Execute = (task: (token: string) => Promise<void>) => Promise<void>;
 type Props = {
+  member: Member;
   product: Listing;
   coupons: boolean;
   busy: boolean;
@@ -17,7 +21,7 @@ type Props = {
   preferences: string;
 };
 
-export function AdvisorFitting({ product, busy, execute, renderOutfit, coupons, closet, writeKeys, preferences }: Props) {
+export function AdvisorFitting({ member, product, busy, execute, renderOutfit, coupons, closet, writeKeys, preferences }: Props) {
   const [position, setPosition] = useState(category(product.title));
   const [quote, setQuote] = useState<{ prices: Prices; preferences: string }>();
   const prices = quote?.preferences === preferences ? quote.prices : undefined;
@@ -108,6 +112,8 @@ export function AdvisorFitting({ product, busy, execute, renderOutfit, coupons, 
         {previewSlots.map(slot => <p key={slot.position}>{labels[slot.position]} · {slot.snapshot.title}</p>)}
         {!outfit && <small>仅本机预览，未保存搭配。</small>}
         {outfit && outfit.missing.length > 0 && <small>还缺{outfit.missing.map(m => labels[m.position]).join('、')}</small>}
+        <TryOn member={member} disabled={busy} garments={previewSlots.map(slot => slot.position === position
+          ? { position, title: product.title, src: publicUrl(product.image, true) } : fromSlot(slot))} />
         {outfit && <button disabled={busy || saved} onClick={() => execute(async token => {
           const { outfitId } = await request('outfits', {
             occasion: '日常', manualConditions: [],

@@ -56,6 +56,8 @@ test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', a
     await api('parseStylingConditions', { body: { text: '上班' }, error: 'UNAUTHENTICATED' });
     await call('parseStylingConditions', { body: { text: ' ' }, error: 'VALIDATION_ERROR' });
     assert.deepEqual(await call('parseStylingConditions', { body: { text: '雨天步行通勤' } }), { conditions: null });
+    await api('getTryOnCapability', { error: 'UNAUTHENTICATED' });
+    assert.deepEqual(await call('getTryOnCapability'), { status: 'disabled', model: null, origin: null });
     const advice = { body: { turns: ['上班穿什么'] } };
     await api('stylingAdvice', { ...advice, error: 'UNAUTHENTICATED' });
     assert.deepEqual(await call('stylingAdvice', advice), { reply: null });

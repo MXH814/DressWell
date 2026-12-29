@@ -7,7 +7,7 @@ import { found, invalid, Problem } from '../http/errors';
 import { lockedSlot, resolveSlots, Slot, slotRelations, sourceFields, storedSlot, uniqueItems } from './slots';
 import { buildSuggestion, suggestionContext } from './suggestions';
 import { chooseOutfit, parseConditions, stylingAdvice } from '../stylist.generated';
-import { memberModel } from '../config';
+import { memberModel, memberTryOnCapability } from '../config';
 
 function summary(row: Outfit, assets: (string | null)[]): Schema['OutfitSummary'] {
   const previews = assets.flatMap(id => id ? [imageRef(id)!] : []).slice(0, 3);
@@ -38,6 +38,11 @@ function feedbackView(row: TryOnFeedback): Schema['Feedback'] {
 @Controller()
 export class OutfitsController {
   constructor(private readonly db: Db) {}
+
+  @Api('getTryOnCapability')
+  async tryOn(@Input() { actor, token }: Call<'getTryOnCapability'>) {
+    return memberTryOnCapability(actor.role, token);
+  }
 
   @Api('stylingAdvice')
   async advice(@Input() { actor, token, body }: Call<'stylingAdvice'>) {

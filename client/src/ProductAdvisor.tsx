@@ -168,7 +168,7 @@ export default function ProductAdvisor({ session, onRefresh, onExpired, onBack, 
             {selected.length > 1 && <small>{item.priceMinor === floor ? '组内最低' : '高 ' + money(item.priceMinor - floor)}</small>}
           </strong>
         </div>
-        <AdvisorFitting key={item.productId} product={item} closet={closet} writeKeys={writeKeys.current}
+        <AdvisorFitting member={{ session, onRefresh, onExpired }} key={item.productId} product={item} closet={closet} writeKeys={writeKeys.current}
           preferences={[snapshot?.filters.color, snapshot?.filters.size, snapshot?.filters.coupons].join('/')}
           busy={busy} execute={execute} renderOutfit={renderOutfit} coupons={snapshot?.filters.coupons !== false} />
       </article>)}

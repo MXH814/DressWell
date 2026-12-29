@@ -1,3 +1,4 @@
+import { TryOn } from './tryOn/TryOn';
 import { matchesSearch } from '../../supabase/functions/api-proxy/search';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Camera, Check, Heart, Plus, Search, ShoppingBag, X } from 'lucide-react';
@@ -18,7 +19,7 @@ import moccasin from './assets/moccasin.webp';
 
 export type Page = 'home' | 'shop' | 'mix' | 'closet' | 'chat' | 'camera' | 'likes' | 'demo' | 'saved' | 'candidates' | 'prices' | 'advisor';
 type Listing = Omit<typeof archive[number], 'sourceImageUrl'> & { sourceImageUrl: string | null };
-export type Piece = { id: string; name: string; color: string; category: Category; image: string; query: string; listing?: Listing };
+export type Piece = { id: string; name: string; color: string; category: Category; image: string; assetId?: string; query: string; listing?: Listing };
 const pieces: Piece[] = [
   {id:'jacket', name:'翻领短款夹克', color:'酒红', category:'outerwear', image:jacket, query:'夹克'},
   {id:'knit', name:'绞花圆领针织衫', color:'奶油白', category:'top', image:knit, query:'毛衣'},
@@ -67,12 +68,12 @@ function stored(name: string): Piece[] {
 }
 
 type Props = {
-  page: Page; member: Member | null; go: (page: Page) => void; keyword: string; setKeyword: (s:string) => void;
+  page: Page; member: Member | null; onFitLogin: () => void; go: (page: Page) => void; keyword: string; setKeyword: (s:string) => void;
   pendingItem?: Piece; setPendingItem: (value?: Piece) => void; ask: (text:string) => void;
   selected: string[]; setSelected: (ids:string[]) => void; prices: (code:string) => void;
   search: (term:string) => void; camera: () => void;
 };
-export function Store({page, member, pendingItem, setPendingItem, ask, go, keyword, setKeyword, selected, setSelected, prices, search, camera}: Props) {
+export function Store({page, member, onFitLogin, pendingItem, setPendingItem, ask, go, keyword, setKeyword, selected, setSelected, prices, search, camera}: Props) {
   const [mine, setMine] = useState(false);
   const [closet, setCloset] = useState<Item[]>([]);
   const [stockState, setStockState] = useState('');
@@ -95,7 +96,7 @@ export function Store({page, member, pendingItem, setPendingItem, ask, go, keywo
   const shopping = page === 'shop';
   const favorites = page === 'likes';
   const personal: Piece[] = closet.filter(i => i.wearability === 'wearable' && i.category !== 'other').map(i => ({
-    id:'own-' + i.itemId, name:i.title, category:i.category, image:privateImageUrl(i.image?.signedUrl) || '',
+    id:'own-' + i.itemId, name:i.title, assetId:i.image?.assetId, category:i.category, image:privateImageUrl(i.image?.signedUrl) || '',
     color:i.color || categories[i.category], query:i.title.slice(0,50),
   }));
   const outfit = selected.flatMap(id => [...pieces,...extras,...personal].filter(p => p.id === id));
@@ -266,6 +267,10 @@ export function Store({page, member, pendingItem, setPendingItem, ask, go, keywo
         aria-label={'移除'+p.name} onClick={() => setSelected(selected.filter(id => p.id !== id))}><Photo item={p}/><X/></button>)}
         {!outfit.length && <span>选择一件单品开始搭配</span>}
       </div>
+      {member ? <TryOn member={member} disabled={outfit.length !== selected.length}
+        garments={outfit.map(p => ({
+          position: p.category, title: p.name, assetId: p.assetId, src: p.id.startsWith('own-') ? undefined : p.image || undefined,
+        }))} /> : !!outfit.length && <button type="button" className="dw-try" onClick={onFitLogin}>登录后四面试穿</button>}
       <div className="mix-links"><button onClick={() => go('closet')}>{member ? '管理我的衣橱' : '用我的衣橱试搭'}</button>
         <button onClick={() => ask(outfit.length ? '我选了' + outfit.map(p => p.name.slice(0,26)).join('、') + '，怎么搭更合适？' : '')} className="solid">问搭配师 <ArrowRight/></button></div>
     </section>{collection}</div> : collection}

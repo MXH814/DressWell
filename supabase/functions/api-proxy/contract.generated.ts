@@ -1159,6 +1159,15 @@ export const OPENAPI_CONTRACT = {
       "bodySchema": null
     },
     {
+      "operation": "getTryOnCapability",
+      "method": "GET",
+      "path": "/outfits/try-on/capability",
+      "role": "member",
+      "status": 200,
+      "parameters": [],
+      "bodySchema": null
+    },
+    {
       "operation": "parseStylingConditions",
       "method": "POST",
       "path": "/outfits/conditions",

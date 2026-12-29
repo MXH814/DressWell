@@ -4,6 +4,8 @@ import { PriceComparison, type PriceStart } from '../PriceComparison';
 import { CandidateEditor } from './CandidateEditor';
 import { Purchase } from './Purchase';
 import { Feedback, ReplaceShoes } from './LookActions';
+import { TryOn } from '../tryOn/TryOn';
+import { fromSlot } from '../tryOn/images';
 import { Trial, type StartingPoint } from './Trial';
 import { SizeCheck, type FitTarget } from './SizeCheck';
 import { pageOf, readCandidate, readLook, states, validCandidate, validSummary,
@@ -114,7 +116,7 @@ function sourceLabel(slot: Piece) {
   return '候选 · ' + states[slot.candidateState!];
 }
 
-function LookView({ look, open, replace, message }: { look: Look; open: Open; replace: Open; message?: string }) {
+function LookView({ member, look, open, replace, message }: { member: Member; look: Look; open: Open; replace: Open; message?: string }) {
   const { run } = useControls();
   function refresh() {
     run(token => readLook(token, look.outfitId), latest => replace({ page: 'look', look: latest }));
@@ -142,6 +144,8 @@ function LookView({ look, open, replace, message }: { look: Look; open: Open; re
           {slot.source.type === 'candidate' && <Compare open={open} title={title} spec={spec} origin="搭配详情" />}
         </li>;
       })}</ul>
+      <TryOn member={member} garments={look.slots.map(fromSlot)}
+        disabled={look.slots.some(s => s.availability === 'returned' || s.availability === 'unavailable')} />
       <div className="pair">
         <button className="swap" onClick={() => open({ page: 'feedback', look })}>试穿反馈</button>
         {look.slots.some(s => s.position === 'shoes') &&
@@ -182,9 +186,9 @@ export function Collection({ entry, member, start, onBack }: {
         }} />;
       case 'edit': return <CandidateEditor prior={screen.item} done={item =>
         setStack([{ page: 'candidates' }, { page: 'candidate', item }])} />;
-      case 'trial': return <Trial candidate={screen.item} start={start} done={look =>
+      case 'trial': return <Trial member={member} candidate={screen.item} start={start} done={look =>
         setStack([{ page: 'saved' }, { page: 'look', look }])} />;
-      case 'look': return <LookView look={screen.look} open={open} replace={replace} message={screen.message} />;
+      case 'look': return <LookView member={member} look={screen.look} open={open} replace={replace} message={screen.message} />;
       case 'feedback': return <Feedback look={screen.look} reload={reload} initialText={screen.draft} />;
       case 'shoes': return <ReplaceShoes look={screen.look} reload={reload} />;
       case 'fit': return <SizeCheck target={screen.target} />;
