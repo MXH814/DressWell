@@ -5,9 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#faf9f6">
     <title>穿好 Dresswell · 试搭间</title>
+    <script>
+      // Retry only a failed startup module, before any member can enter data.
+      window.addEventListener('error', function (event) {
+        const script = event.target;
+        if (!(script instanceof HTMLScriptElement) || script.type !== 'module' || !script.src ||
+            document.getElementById('root')?.firstElementChild?.tagName !== 'NOSCRIPT') return;
+        try {
+          const key = 'dresswell:retries:' + new URL(script.src).pathname;
+          const count = Number(sessionStorage.getItem(key));
+          if (count >= 2) return;
+          sessionStorage.setItem(key, String(count + 1));
+          setTimeout(function () {
+            if (document.getElementById('root')?.firstElementChild?.tagName === 'NOSCRIPT') location.reload();
+          }, 400 * (count + 1));
+        } catch { /* Manual reload also works without tab storage. */ }
+      }, true);
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><noscript>请启用 JavaScript 后再打开衣橱。</noscript></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Allow recovery when a static host drops the initial module download.
+      window.setTimeout(function () {
+        const root = document.getElementById('root');
+        if (root && root.firstElementChild?.tagName === 'NOSCRIPT') {
+          const retry = document.createElement('button');
+          retry.textContent = '页面加载较慢，点击重新加载';
+          retry.onclick = function () { location.reload(); };
+          root.replaceChildren(retry);
+        }
+      }, 10000);
+    </script>
   </body>
 </html>

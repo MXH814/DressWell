@@ -341,6 +341,188 @@ BEGIN
 END
 $$;
 
+-- The caller has already locked this member and checked the idempotency key.
+-- Never accept a client-supplied rank list, query plan, price or candidate.
+CREATE OR REPLACE FUNCTION public.dresswell_advisor_turn(
+  owner_id text, body jsonb, plan jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  sid text := gen_random_uuid()::text;
+  snap text := gen_random_uuid()::text;
+  previous jsonb := '{}';
+  last_turn int := 0;
+  turn_no int := 1;
+  filters jsonb;
+  aliases jsonb;
+  selected jsonb := '[]';
+  excluded jsonb := '[]';
+  candidate jsonb;
+  hits jsonb;
+  answer jsonb;
+  n int;
+  vec float8[];
+  box float8[];
+  model constant text := 'mobilenet-v3-small-1';
+BEGIN
+  IF body ? 'previousSnapshotId' THEN
+    SELECT s.id, s."currentTurnIndex", c."turnIndex", c."appliedFilter"
+      INTO sid, last_turn, turn_no, previous
+    FROM public."CandidateSnapshot" c JOIN public."QuerySession" s ON s.id = c."sessionId"
+    WHERE c.id = body->>'previousSnapshotId' AND s."userId" = owner_id
+      AND s."entrySource" = 'product_advisor' AND s.status = 'active';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '找不到该次搜款。');
+    END IF;
+    IF turn_no <> last_turn THEN
+      RETURN public.dresswell_err(409, 'ADVISOR_SNAPSHOT_STALE', '结果已更新，请重新搜款后选择。');
+    END IF;
+    IF body ? 'image' THEN
+      RETURN public.dresswell_err(400, 'VALIDATION_ERROR', '更换图片需要发起新的搜款。');
+    END IF;
+    turn_no := turn_no + 1;
+    IF (previous#>>'{view,visual}')::boolean THEN
+      SELECT q."embeddingVector" INTO vec FROM public."QueryImagePreprocessSnapshot" q
+        WHERE q."sessionId" = sid AND q."embeddingModel" = model AND q."embeddingProvider" = 'mediapipe';
+      IF vec IS NULL THEN
+        RETURN public.dresswell_err(409, 'ADVISOR_SNAPSHOT_STALE', '请重新选择图片。');
+      END IF;
+    END IF;
+  ELSIF body ? 'image' THEN
+    vec := ARRAY(SELECT v::float8 FROM jsonb_array_elements_text(body#>'{image,vector}') v);
+    box := ARRAY(SELECT v::float8 FROM jsonb_array_elements_text(body#>'{image,box}') v);
+    IF body#>>'{image,model}' IS DISTINCT FROM model OR cardinality(vec) <> 1024
+       OR abs((SELECT sum(v*v) FROM unnest(vec) v) - 1) > 0.002
+       OR cardinality(box) <> 4 OR box[3] < 0.02 OR box[4] < 0.02
+       OR box[1]+box[3] > 1.000001 OR box[2]+box[4] > 1.000001 THEN
+      RETURN public.dresswell_err(400, 'VALIDATION_ERROR', '图片特征或选框无效，请重新选取。');
+    END IF;
+  END IF;
+
+  IF (plan->>'reset')::boolean THEN
+    filters := '{}';
+    aliases := '{}';
+  ELSE
+    filters := coalesce(previous#>'{view,filters}', '{}');
+    aliases := coalesce(previous->'aliases', '{}');
+    excluded := coalesce(previous->'excluded', '[]');
+    IF NOT (plan->>'clear')::boolean AND jsonb_array_length(plan->'ranks') = 0 THEN
+      selected := coalesce(previous#>'{view,selected}', '[]');
+    END IF;
+  END IF;
+  filters := jsonb_strip_nulls(filters || (plan->'patch'));
+  IF (filters->>'minMinor')::bigint > (filters->>'maxMinor')::bigint THEN
+    RETURN public.dresswell_err(400, 'VALIDATION_ERROR', '最低价超过了最高价，请重新设置预算。');
+  END IF;
+  IF (plan->'patch') ? 'brand' THEN
+    aliases := aliases || jsonb_build_object('brand', plan->>'brandPattern');
+  END IF;
+  IF (plan->'patch') ? 'color' THEN
+    aliases := aliases || jsonb_build_object('color', plan->>'colorPattern');
+  END IF;
+  IF (plan->>'changeBatch')::boolean THEN
+    SELECT excluded || coalesce(jsonb_agg(p->>'productId'), '[]') INTO excluded
+      FROM jsonb_array_elements(previous#>'{view,products}') p;
+    selected := '[]';
+  END IF;
+  FOR n IN SELECT value::int FROM jsonb_array_elements_text(plan->'ranks') LOOP
+    candidate := (previous#>'{view,products}')->(n - 1);
+    IF n IS NULL OR n < 1 OR candidate IS NULL THEN
+      RETURN public.dresswell_err(400, 'VALIDATION_ERROR', '上轮列表没有这一项，请按显示的序号选择。');
+    END IF;
+    IF (plan->>'remove')::boolean THEN
+      excluded := excluded || jsonb_build_array(candidate->>'productId');
+    ELSE
+      selected := selected || jsonb_build_array(candidate);
+    END IF;
+  END LOOP;
+
+  -- The local indexer L2-normalizes catalogue vectors. Exact dot product on
+  -- the compatible subset avoids requiring pgvector on a cloned workspace.
+  -- Restrict price sorting to visually close neighbours for visual requests.
+  IF vec IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public."ProductImageEmbedding" e JOIN public."Product" p ON p.id = e."productId"
+    WHERE e.provider = 'mediapipe' AND e."modelName" = model AND e.dimension = 1024
+      AND cardinality(e.vector) = 1024 AND e."embeddingKind" = 'visual'
+      AND e."sourceImageUrl" = p."sourceImageUrl"
+  ) THEN
+    RETURN public.dresswell_err(503, 'ADVISOR_INDEX_EMPTY', '当前没有匹配版本的商品图索引，可先用文字搜款。');
+  END IF;
+
+  WITH scored AS MATERIALIZED (
+    SELECT e."productId", e."sourceImageUrl", max((
+      SELECT sum(q * v) FROM unnest(vec, e.vector) f(q, v)
+    )) AS similarity
+    FROM public."ProductImageEmbedding" e
+    WHERE vec IS NOT NULL AND e.provider = 'mediapipe' AND e."modelName" = model
+      AND e."embeddingKind" = 'visual' AND e.dimension = 1024 AND cardinality(e.vector) = 1024
+    GROUP BY e."productId", e."sourceImageUrl"
+  ), matching AS (
+    SELECT p.id, p.title, p.platform, p."productUrl", p."sourceImageUrl", p."shopName",
+      p."rawPayload"->>'capturedAt' AS captured, round(p."priceValue"::numeric * 100) AS minor,
+      e.similarity, p."updatedAt"
+    FROM public."Product" p LEFT JOIN scored e ON p.id = e."productId" AND p."sourceImageUrl" = e."sourceImageUrl"
+    WHERE (vec IS NULL OR e.similarity IS NOT NULL)
+      AND p.currency = 'CNY' AND p."priceValue" BETWEEN 0.01 AND 99999999
+      AND p."productUrl" ~ '^https?://[^/[:space:]]+' AND btrim(p.title) <> ''
+      AND NOT (excluded ? p.id)
+      AND (NOT filters ? 'platform' OR p.platform = filters->>'platform')
+      AND (NOT filters ? 'keyword' OR strpos(lower(p.title), lower(filters->>'keyword')) > 0)
+      AND (NOT filters ? 'brand' OR concat_ws(' ',p.brand,p.title,p."rawPayload"#>>'{attributes,brand}') ~* (aliases->>'brand'))
+      AND (NOT filters ? 'color' OR p."colorFamily" = filters->>'color'
+        OR concat_ws(' ',p.colorway,p.title,p."rawPayload"#>>'{attributes,color}') ~* (aliases->>'color'))
+      AND round(p."priceValue"::numeric * 100) BETWEEN coalesce((filters->>'minMinor')::bigint,0)
+        AND coalesce((filters->>'maxMinor')::bigint,9999999900)
+    ORDER BY e.similarity DESC NULLS LAST, p."updatedAt" DESC, p.id
+    LIMIT CASE WHEN vec IS NOT NULL THEN 60 END
+  ), shortlist AS (
+    SELECT m.*, row_number() OVER (ORDER BY
+      CASE WHEN filters->>'sort' = 'price_asc' THEN minor END,
+      CASE WHEN filters->>'sort' = 'price_desc' THEN minor END DESC,
+      similarity DESC NULLS LAST, "updatedAt" DESC, id) AS rank
+    FROM matching m ORDER BY rank LIMIT 12
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'productId', m.id, 'title', m.title, 'url', m."productUrl", 'image', m."sourceImageUrl",
+    'priceMinor', m.minor, 'platform', m.platform, 'shop', m."shopName", 'capturedAt', m.captured,
+    'similarity', round(m.similarity::numeric, 5),
+    -- A raw external SKU or similar picture is insufficient evidence of a variant.
+    'variants', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('variantId', v.id, 'size', v.size, 'color', v.color) ORDER BY v.id)
+      FROM public."ProductVariant" v WHERE EXISTS (
+        SELECT FROM public."PriceQuote" q WHERE q."variantId" = v.id AND q."productId" = v."productId"
+        AND q."sourceUrl" = m."productUrl" AND q.platform = m.platform AND q.status = 'active'
+        AND q.evidence = 'verified' AND q."verifiedAt" <= now() AND q."validUntil" > now()
+      )
+    ), '[]'::jsonb)
+  ) ORDER BY rank), '[]') INTO hits FROM shortlist m;
+
+  answer := jsonb_build_object('sessionId', sid, 'snapshotId', snap, 'turn', turn_no,
+    'visual', vec IS NOT NULL, 'filters', filters, 'selected', selected, 'products', hits);
+  IF turn_no = 1 THEN
+    INSERT INTO public."QuerySession"(id, "userId", status, stage, "entrySource", "currentTurnIndex")
+      VALUES (sid, owner_id, 'active', 'results', 'product_advisor', turn_no);
+    IF vec IS NOT NULL THEN
+      INSERT INTO public."QueryImagePreprocessSnapshot"(id, "sessionId", "selectedBox", "selectionSource",
+        status, "embeddingProvider", "embeddingModel", "embeddingDimension", "embeddingVector")
+        VALUES (gen_random_uuid()::text, sid, jsonb_build_object('x',box[1],'y',box[2],'width',box[3],'height',box[4]),
+          'device', 'ready', 'mediapipe', model, 1024, vec);
+    END IF;
+  ELSE
+    UPDATE public."QuerySession" SET "currentTurnIndex" = turn_no, "lastActiveAt" = now() WHERE id = sid;
+  END IF;
+  INSERT INTO public."SessionTurn"(id, "sessionId", "turnIndex", message, "parsedFilter")
+    VALUES (gen_random_uuid()::text, sid, turn_no, body->>'text', plan->'patch');
+  INSERT INTO public."CandidateSnapshot"(id, "sessionId", "turnIndex", "appliedFilter")
+    VALUES (snap, sid, turn_no, jsonb_build_object('view', answer, 'aliases', aliases, 'excluded', excluded));
+  RETURN public.dresswell_ok(answer);
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.dresswell_advisor_turn(text, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.dresswell_advisor_turn(text, jsonb, jsonb) TO service_role;
+
 -- Read-only STABLE dispatcher: PostgreSQL reuses the calling query's single snapshot across
 -- all statements inside a STABLE function, preventing count/items or parent/child snapshot skew
 -- under READ COMMITTED. Paginated queries also compute total + items within a single SQL CTE.
@@ -372,7 +554,15 @@ DECLARE
   v_hist jsonb;
   v_now timestamptz := now();
 BEGIN
-  IF p_op = 'getAssetForUpload' THEN
+  IF p_op = 'getAdvisorSnapshot' THEN
+    SELECT c."appliedFilter"->'view' INTO v_items
+    FROM public."CandidateSnapshot" c JOIN public."QuerySession" s ON s.id = c."sessionId"
+    WHERE c.id = v_path->>'snapshotId' AND s."userId" = v_user_id AND s."entrySource" = 'product_advisor';
+    IF NOT FOUND THEN
+      RETURN public.dresswell_err(404, 'RESOURCE_NOT_FOUND', '找不到该次搜款。');
+    END IF;
+    RETURN public.dresswell_ok(v_items);
+  ELSIF p_op = 'getAssetForUpload' THEN
     SELECT * INTO v_asset FROM public."ImageAsset"
     WHERE id = v_path->>'assetId' AND "ownerUserId" = v_user_id AND "deletedAt" IS NULL;
     IF NOT FOUND THEN
@@ -380,7 +570,7 @@ BEGIN
     END IF;
     RETURN public.dresswell_ok(jsonb_build_object(
       'id', v_asset.id, 'objectKey', v_asset."objectKey", 'mimeType', v_asset."mimeType",
-      'sizeBytes', v_asset."sizeBytes", 'uploadStatus', v_asset."uploadStatus", 'bucketName', v_asset."bucketName"
+      'sourceType', v_asset."sourceType", 'sizeBytes', v_asset."sizeBytes", 'uploadStatus', v_asset."uploadStatus", 'bucketName', v_asset."bucketName"
     ));
 
   ELSIF p_op = 'listWardrobeItems' THEN
@@ -750,8 +940,12 @@ BEGIN
     END IF;
   END IF;
 
+  IF p_op = 'submitAdvisorTurn' THEN
+    v_result := public.dresswell_advisor_turn(v_user_id, v_body, p_input->'advisor');
+    IF NOT (v_result->>'ok')::boolean THEN RETURN v_result; END IF;
+    v_result := v_result->'data';
   -- ======================== ASSETS ========================
-  IF p_op = 'createImageUpload' THEN
+  ELSIF p_op = 'createImageUpload' THEN
     v_id := gen_random_uuid()::text;
     INSERT INTO public."ImageAsset" (
       id, "ownerUserId", "assetGroupId", "variantType", "sourceType",

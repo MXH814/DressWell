@@ -25,6 +25,7 @@ export type Draft = {
 };
 
 export type PhotoUpload = { file: File; key: string; assetId?: string };
+export type Garment = { styleCode?: string; title: string; color: string; category: Category };
 
 function validItem(item: Item) {
   return typeof item?.itemId === 'string' && item.itemId.length > 0 &&
@@ -73,6 +74,17 @@ export async function uploadPhoto(token: string, photo: PhotoUpload, sourceType:
   if (saved.assetId !== assetId || saved.uploadStatus !== 'uploaded') throw new Error('照片确认失败，请重试。');
   photo.assetId = assetId;
   return assetId;
+}
+
+export async function recognizePhoto(token: string, photo: PhotoUpload): Promise<Garment | null> {
+  const assetId = await uploadPhoto(token, photo);
+  const { garment } = await request('wardrobe/recognitions', { assetId }, token);
+  if (garment === null) return null;
+  if (!garment || !Object.hasOwn(categories, garment.category) ||
+      ![garment.title, garment.color].every(s => typeof s === 'string' && s.trim() && [...s].length <= 80)) {
+    throw new Error('未能识别，请手动填写。');
+  }
+  return garment;
 }
 
 export async function saveItem(token: string, draft: Draft, existing?: Item): Promise<Item> {

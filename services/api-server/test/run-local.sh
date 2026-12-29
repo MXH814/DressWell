@@ -24,7 +24,7 @@ started=
 network=
 export SUPABASE_TELEMETRY_DISABLED=1 NODE_ENV=test
 serve_evidence_mode="${PRICE_EVIDENCE_MODE:-}"
-unset DATABASE_URL DIRECT_URL SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY \
+unset DRESSWELL_MEMBER_MODELS DATABASE_URL DIRECT_URL SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY \
   SUPABASE_STORAGE_BUCKET_USER_PHOTOS UPSTREAM_API_BASE_URL PRICE_EVIDENCE_MODE
 
 function cleanup_dresswell_http() {
@@ -54,7 +54,7 @@ cp package.json package-lock.json "$scratch/app/"
 cp -R services/api-server/{package.json,copy-resources.mjs,tsconfig.json,prisma,src,test} "$scratch/app/services/api-server/"
 cp -R client/src/assets "$scratch/app/client/src/"
 mkdir -p "$scratch/app/supabase/functions/api-proxy"
-cp supabase/functions/api-proxy/search.ts "$scratch/app/supabase/functions/api-proxy/"
+cp supabase/functions/api-proxy/{stylist,search,advisor}.ts "$scratch/app/supabase/functions/api-proxy/"
 cp docs/api/openapi.yaml "$scratch/app/docs/api/"
 cp infra/aidap/{baseline-schema.sql,client-api.sql,init-aidap-cloud.sql} "$scratch/app/infra/aidap/"
 cp data/products.sample.json "$scratch/app/data/"
@@ -129,7 +129,7 @@ if [[ -n "${CLIENT_DIR:-}" || "$mode" == --serve ]]; then
     sed 's/^Deno.serve(async/Deno.serve({hostname: "127.0.0.1", port: 55232}, async/' \
       "$root/supabase/functions/api-proxy/index.ts" >"$scratch/edge.ts"
     UPSTREAM_API_BASE_URL=http://127.0.0.1:55230 DENO_DIR="$scratch/deno" deno run \
-      --allow-env=UPSTREAM_API_BASE_URL,SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,DRESSWELL_BUCKET_USER_PHOTOS,SUPABASE_STORAGE_BUCKET_USER_PHOTOS,PRICE_EVIDENCE_MODE,NODE_ENV,MAINTENANCE_API_TOKEN \
+      --allow-env=DRESSWELL_MEMBER_MODELS,VISION_MODEL_NAME,CHAT_MODEL_NAME,UPSTREAM_API_BASE_URL,SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,DRESSWELL_BUCKET_USER_PHOTOS,SUPABASE_STORAGE_BUCKET_USER_PHOTOS,PRICE_EVIDENCE_MODE,NODE_ENV,MAINTENANCE_API_TOKEN \
       --allow-net=127.0.0.1:55221,127.0.0.1:55230,127.0.0.1:55232 "$scratch/edge.ts" &
     edge_pid=$!
     export API_SERVER_PORT=55232

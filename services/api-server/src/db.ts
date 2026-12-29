@@ -7,7 +7,7 @@ import { found, Problem } from './http/errors';
 export type Tx = Prisma.TransactionClient;
 type WriteRequest = { actor: Actor; operation: Operation; key?: string; body: unknown; path: unknown };
 
-function fingerprint(req: WriteRequest) {
+export function fingerprint(req: WriteRequest) {
   const data = JSON.stringify([req.path, req.body ?? null], (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
