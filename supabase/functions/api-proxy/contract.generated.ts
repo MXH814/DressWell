@@ -3,25 +3,6 @@
 export const OPENAPI_CONTRACT = {
   "openapiVersion": "0.1.0-draft.2",
   "schemas": {
-    "AdviceInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "turns"
-      ],
-      "properties": {
-        "turns": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 9,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 600
-          }
-        }
-      }
-    },
     "CandidateInputFields": {
       "type": "object",
       "additionalProperties": false,
@@ -233,18 +214,6 @@ export const OPENAPI_CONTRACT = {
         "accessory",
         "other"
       ]
-    },
-    "GarmentRecognitionInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "assetId"
-      ],
-      "properties": {
-        "assetId": {
-          "$ref": "#/components/schemas/Id"
-        }
-      }
     },
     "GarmentText": {
       "type": "string",
@@ -464,7 +433,8 @@ export const OPENAPI_CONTRACT = {
       },
       "properties": {
         "useAI": {
-          "type": "boolean"
+          "type": "boolean",
+          "deprecated": true
         },
         "occasion": {
           "$ref": "#/components/schemas/Occasion"
@@ -641,20 +611,6 @@ export const OPENAPI_CONTRACT = {
         "mapping": {
           "wardrobe": "#/components/schemas/OwnSlotSource",
           "candidate": "#/components/schemas/CandidateSlotSource"
-        }
-      }
-    },
-    "StylingConditionsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "text"
-      ],
-      "properties": {
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 300
         }
       }
     },
@@ -888,17 +844,6 @@ export const OPENAPI_CONTRACT = {
       }
     },
     {
-      "operation": "recognizeGarment",
-      "method": "POST",
-      "path": "/wardrobe/recognitions",
-      "role": "member",
-      "status": 200,
-      "parameters": [],
-      "bodySchema": {
-        "$ref": "#/components/schemas/GarmentRecognitionInput"
-      }
-    },
-    {
       "operation": "listWardrobeItems",
       "method": "GET",
       "path": "/wardrobe/items",
@@ -1051,17 +996,6 @@ export const OPENAPI_CONTRACT = {
       }
     },
     {
-      "operation": "stylingAdvice",
-      "method": "POST",
-      "path": "/outfits/advice",
-      "role": "member",
-      "status": 200,
-      "parameters": [],
-      "bodySchema": {
-        "$ref": "#/components/schemas/AdviceInput"
-      }
-    },
-    {
       "operation": "discoverProducts",
       "method": "GET",
       "path": "/catalog/discover",
@@ -1101,17 +1035,6 @@ export const OPENAPI_CONTRACT = {
         }
       ],
       "bodySchema": null
-    },
-    {
-      "operation": "parseStylingConditions",
-      "method": "POST",
-      "path": "/outfits/conditions",
-      "role": "member",
-      "status": 200,
-      "parameters": [],
-      "bodySchema": {
-        "$ref": "#/components/schemas/StylingConditionsInput"
-      }
     },
     {
       "operation": "suggestOutfit",

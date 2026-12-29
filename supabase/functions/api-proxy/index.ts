@@ -1,4 +1,3 @@
-import { modelConfig } from "./stylist.ts";
 import { type EdgeEnv, handleClientApi } from "./client-api.ts";
 import { ApiProblem } from "./domain.ts";
 import { handlePool, PoolError, poolPath } from "./product-pool.ts";
@@ -133,8 +132,6 @@ function readEnv(): EdgeEnv {
       ? "acceptance_fixture"
       : "verified_snapshot";
   return {
-    vision: modelConfig(name => Deno.env.get(name), "VISION"),
-    chat: modelConfig(name => Deno.env.get(name), "CHAT"),
     supabaseUrl,
     anonKey,
     serviceRoleKey,
@@ -256,7 +253,7 @@ async function handleRequest(req: Request): Promise<Response> {
     });
   }
 
-  // 3. Native AIDAP 35-operation OpenAPI client API
+  // 3. Native AIDAP 36-operation OpenAPI client API
   const handled = await handleClientApi(req, apiPath, url, env);
   if (handled) {
     return jsonOk(handled.data, handled.status);

@@ -2,7 +2,7 @@ import { Camera, Pencil } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { usePrivatePhoto } from './PrivatePhotos';
 import { ApiError, withSession, type Session } from './previewApi';
-import { categories, listItems, recognizePhoto, saveItem, updateItem, type Draft, type Garment, type Item, type PhotoUpload } from './wardrobeApi';
+import { categories, listItems, saveItem, updateItem, type Draft, type Item, type PhotoUpload } from './wardrobeApi';
 import './wardrobe.css';
 
 type Props = {
@@ -35,9 +35,6 @@ export function Wardrobe({create, session, onRefresh, onExpired, onBack}: Props)
     setThumbnail(url);
     return () => URL.revokeObjectURL(url);
   }, [photo]);
-  const [automatic, setAutomatic] = useState(false);
-  const [manual, setManual] = useState<Partial<Garment>>({});
-  const [detected, setDetected] = useState<Garment>();
   const pending = useRef<Draft | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const tagInput = useRef<HTMLInputElement>(null);
@@ -75,9 +72,6 @@ export function Wardrobe({create, session, onRefresh, onExpired, onBack}: Props)
   function open(item: Item | 'new' | null) {
     pending.current = null;
     setPhoto(undefined);
-    setDetected(undefined);
-    setAutomatic(false);
-    setManual({});
     setEditing(item);
     setTags(item && item !== 'new' ? item.sceneTags ?? [] : []);
     setMessage('');
@@ -108,17 +102,6 @@ export function Wardrobe({create, session, onRefresh, onExpired, onBack}: Props)
     input.value = '';
     setMessage('');
     return next;
-  }
-
-  function recognize(upload: PhotoUpload) {
-    if (!/^image\/(jpeg|png|webp)$/.test(upload.file.type) || upload.file.size > 5 * 1024 * 1024) {
-      return setMessage('识别支持 5 MB 以内的 JPEG、PNG 或 WebP，其他照片可手动登记。');
-    }
-    void run(token => recognizePhoto(token, upload), garment => {
-      if (!garment) return setMessage('暂时无法识别，请手动填写。');
-      setDetected(garment);
-      setMessage('已识别');
-    });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -155,11 +138,6 @@ export function Wardrobe({create, session, onRefresh, onExpired, onBack}: Props)
       <h1>{editing ? (existing ? '编辑衣物' : '登记衣物') : '我的衣橱'}</h1>
       <p className="feedback" role="status">{busy ? '正在处理…' : message}</p>
       {editing ? <form onSubmit={submit}>
-        <label className="ai-opt-in"><input type="checkbox" checked={automatic} disabled={busy}
-          onChange={e => {
-            setAutomatic(e.target.checked);
-            if (e.target.checked && photo) recognize(photo);
-          }} />用 AI 自动识别</label>
         <label className="photo-select">
           {thumbnail ? <img src={thumbnail} alt="所选单品"/> : <Camera/>}
           {photo ? '更换照片' : '拍照或选照片'}<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={busy}
@@ -167,18 +145,13 @@ export function Wardrobe({create, session, onRefresh, onExpired, onBack}: Props)
             const file = e.target.files?.[0];
             const upload = file && { file, key: crypto.randomUUID() };
             setPhoto(upload);
-            setDetected(undefined);
             setMessage('');
-            if (automatic && upload) recognize(upload);
           }} /></label>
-        <label className="item-field">类别<select name="category" value={manual.category ?? detected?.category ?? existing?.category ?? 'top'} disabled={busy}
-          onChange={e => setManual({ ...manual, category: e.target.value as Item['category'] })}>
+        <label className="item-field">类别<select name="category" defaultValue={existing?.category ?? 'top'} disabled={busy}>
           {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label className="item-field">颜色<input name="color" maxLength={80} value={manual.color ?? detected?.color ?? existing?.color ?? ''}
-          onChange={e => setManual({ ...manual, color: e.target.value })} disabled={busy} /></label>
-        <label>名称<input name="title" maxLength={80} value={manual.title ?? detected?.title ?? existing?.title ?? ''}
-          onChange={e => setManual({ ...manual, title: e.target.value })} placeholder="衣物名称" disabled={busy} /></label>
+        <label className="item-field">颜色<input name="color" maxLength={80} defaultValue={existing?.color ?? ''} disabled={busy} /></label>
+        <label>名称<input name="title" maxLength={80} defaultValue={existing?.title ?? ''} placeholder="衣物名称" disabled={busy} /></label>
         <div className="scene-tags">
           <label htmlFor="scene-tag">场合标签（选填）</label>
           <div className="tag-entry">

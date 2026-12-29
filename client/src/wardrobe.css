@@ -39,5 +39,4 @@
   .wardrobe h1 {margin:0 0 5px}
   .wardrobe .personal label {gap:4px}
   .wardrobe .personal :is(input:not([type=checkbox]),select) {padding:8px}
-  .wardrobe .personal .ai-opt-in {min-height:29px}
 }

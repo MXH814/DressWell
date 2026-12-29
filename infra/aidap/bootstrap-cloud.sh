@@ -392,7 +392,7 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
 elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
   echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
 elif [[ "$DEPLOY_MODE" == full ]]; then
-  echo "  Pure AIDAP Edge mode active: 39 client API endpoints + product-pool run natively in AIDAP api-proxy."
+  echo "  Pure AIDAP Edge mode active: 36 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else
   echo "  Infrastructure only: no API workspace in this checkout."
 fi
@@ -417,10 +417,6 @@ pairs = {
     "MAINTENANCE_API_TOKEN": os.environ.get("MAINTENANCE_API_TOKEN", ""),
     "NODE_ENV": "production",
 }
-for model in ("CHAT", "VISION"):
-    for field in ("BASE_URL", "NAME", "API_KEY"):
-        key = f"{model}_MODEL_{field}"
-        pairs[key] = os.environ.get(key, "")
 with open(target, "w", encoding="utf-8") as f:
     for k, v in pairs.items():
         if v is not None:

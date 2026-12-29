@@ -52,13 +52,6 @@ test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', a
     await call('listWardrobeItems', { query: { limit: '51' }, error: 'VALIDATION_ERROR' });
     await call('createWardrobeItem', { key: null, body: { category: 'top' }, error: 'VALIDATION_ERROR' });
     await call('createWardrobeItem', { body: { category: 'top', userId: other.userId }, error: 'VALIDATION_ERROR' });
-    await api('parseStylingConditions', { body: { text: '上班' }, error: 'UNAUTHENTICATED' });
-    await call('parseStylingConditions', { body: { text: ' ' }, error: 'VALIDATION_ERROR' });
-    assert.deepEqual(await call('parseStylingConditions', { body: { text: '雨天步行通勤' } }), { conditions: null });
-    const advice = { body: { turns: ['上班穿什么'] } };
-    await api('stylingAdvice', { ...advice, error: 'UNAUTHENTICATED' });
-    assert.deepEqual(await call('stylingAdvice', advice), { reply: null });
-    await call('stylingAdvice', { body: { turns: [] }, error: 'VALIDATION_ERROR' });
     await api('discoverProducts', { query: { keyword: '鞋' }, error: 'UNAUTHENTICATED' });
     const matches = await call('discoverProducts', { query: { keyword: '鞋', limit: '5' } });
     assert.ok(matches.items.length <= 5 && matches.items.every(row => row.title.includes('鞋')));
@@ -80,14 +73,10 @@ test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', a
     assert.equal(retry.assetId, assetId);
     await call('completeImageUpload', { path, error: 'UPLOAD_NOT_COMPLETE' });
     await call('createWardrobeItem', { body: { category: 'top', primaryAssetId: assetId }, error: 'UPLOAD_NOT_COMPLETE' });
-    const recognize = { body: { assetId } };
-    await call('recognizeGarment', { ...recognize, error: 'UPLOAD_NOT_COMPLETE' });
     await putImage(ticket, bytes);
     await other.call('completeImageUpload', { path, error: 'RESOURCE_NOT_FOUND' });
     const done = await call('completeImageUpload', { path });
     await verifyRead(done.imageRef, bytes);
-    await other.call('recognizeGarment', { ...recognize, error: 'RESOURCE_NOT_FOUND' });
-    assert.deepEqual(await call('recognizeGarment', recognize), { garment: null });
     const authenticatedPath = new URL(done.imageRef.signedUrl).pathname.replace('/object/sign/', '/object/authenticated/');
     const direct = await fetch(process.env.SUPABASE_URL + authenticatedPath, {
       headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + other.token },
@@ -150,9 +139,10 @@ test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', a
     await call('suggestOutfit', { body: { ...draft, slots: [draft.slots[0], draft.slots[0]] }, error: 'VALIDATION_ERROR' });
     await other.call('suggestOutfit', { body: replace, error: 'RESOURCE_NOT_FOUND' });
     await call('suggestOutfit', { body: { ...replace, replacePosition: 'bottom' }, error: 'SLOT_LOCKED' });
-    const constrained = await call('suggestOutfit', { body: { ...replace, useAI: true } });
-    assert.equal(constrained.strategy, 'rules');
     const swapped = await call('suggestOutfit', { body: replace });
+    const legacy = await call('suggestOutfit', { body: { ...replace, useAI: true } });
+    assert.deepEqual(legacy.slots.map(s => s.source), swapped.slots.map(s => s.source));
+    assert.equal(legacy.aiReason, undefined);
     assert.deepEqual(swapped.slots.map(s => s.source.itemId), [top.itemId, bottom.itemId, replacement.itemId]);
     assert.deepEqual(swapped.slots.map(s => s.locked), [true, true, false]);
     await verifyRead(swapped.slots[0].image, bytes);
@@ -171,7 +161,6 @@ test('DressWell HTTP contract with real Auth, PostgreSQL and private Storage', a
   const screen = await call('createImageUpload', { body: { ...file, sourceType: 'candidate_screenshot' } });
   await putImage(screen, bytes);
   await call('completeImageUpload', { path: { assetId: screen.assetId } });
-  await call('recognizeGarment', { body: { assetId: screen.assetId }, error: 'RESOURCE_NOT_FOUND' });
   const candidateBody = { title: '试搭上衣', category: 'top', screenshotAssetId: screen.assetId,
     spec: { variantId: product.variantId, color: '灰色' } };
   const candidate = await call('createCandidate', { body: candidateBody });
