@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Usage: npm run api:selftest [-- --serve]
+# Usage: npm run api:selftest [-- --serve | --recovery]
 set -euo pipefail
 umask 077
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 mode="${1:-}"
-if [[ -n "$mode" && "$mode" != --serve ]]; then
-  echo "Usage: npm run api:selftest [-- --serve]" >&2
+if [[ "$mode" == --recovery ]]; then
+  CLIENT_DIR="${CLIENT_DIR:-$root/client}"
+elif [[ -n "$mode" && "$mode" != --serve ]]; then
+  echo "Usage: npm run api:selftest [-- --serve | --recovery]" >&2
   exit 2
 fi
 docker info >/dev/null
@@ -150,7 +152,11 @@ if [[ -n "${CLIENT_DIR:-}" ]]; then
     [[ -f "$model" ]] || model=""
     node "$scratch/client/scripts/prepare-advisor.mjs" "$model"
   fi
-  CLIENT_DIR="$scratch/client" node services/api-server/test/preview.mjs
+  if [[ "$mode" == --recovery ]]; then
+    CLIENT_DIR="$scratch/client" node services/api-server/test/recovery.mjs
+  else
+    CLIENT_DIR="$scratch/client" node services/api-server/test/preview.mjs
+  fi
 fi
 if [[ "$mode" == --serve ]]; then
   node services/api-server/test/seed.mjs "$scratch/member.json"
