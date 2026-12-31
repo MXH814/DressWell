@@ -1,3 +1,5 @@
+import { memberGatewayConfig, memberModels, type ModelKind } from './stylist.generated';
+
 function required(key: string) {
   const value = process.env[key]?.trim();
   if (!value) throw new Error('Missing ' + key);
@@ -17,4 +19,15 @@ export const config = {
 
 if (process.env.NODE_ENV === 'production' && config.evidenceMode === 'acceptance_fixture') {
   throw new Error('Simulated quotes are disabled in production.');
+}
+
+const gateway = {
+  supabaseUrl: config.supabase,
+  anonKey: config.anon,
+  serviceRoleKey: config.service,
+  memberModels: memberModels(name => process.env[name]),
+};
+
+export function memberModel(role: string, token: string, kind: ModelKind) {
+  return memberGatewayConfig(gateway, role, token, kind);
 }

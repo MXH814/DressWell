@@ -38,7 +38,7 @@ async function connect(page: Page, swap: (route: Route) => Promise<void>, initia
     expect(body).toEqual({ occasion: '日常', manualConditions: [] });
     return result(route, initial);
   });
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByRole('button', { name: '连接个人衣橱' }).click();
   await page.getByLabel('邮箱').fill('member@example.test');
@@ -60,7 +60,7 @@ test('requires confirmation and a member account before requesting private data'
     previews++;
     return result(route, []);
   });
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByRole('button', { name: '连接个人衣橱' }).click();
   await page.getByLabel('邮箱').fill('member@example.test');
@@ -407,3 +407,46 @@ for (const code of ['UNAUTHENTICATED', 'TOKEN_EXPIRED']) {
     expect(refreshes).toBe(code === 'TOKEN_EXPIRED' ? 1 : 0);
   });
 }
+
+test('reviews parsed conditions, accepts manual corrections and keeps shoe swaps rule-based', async ({ page }) => {
+  await connect(page, route => result(route, replacement));
+  let parses = 0;
+  let generations = 0;
+  await page.route('**/outfits/conditions', route => {
+    expect(route.request().postDataJSON()).toEqual({ text: '明天通勤要走路' });
+    const conditions = ++parses === 1 ? null : { occasion: '通勤', manualConditions: ['步行'] };
+    return ok(route, { conditions });
+  });
+  await page.route('**/outfits/suggestions', route => {
+    const body = route.request().postDataJSON();
+    if (body.replacePosition) {
+      expect(body.useAI).toBeUndefined();
+      return result(route, replacement);
+    }
+    expect(body).toEqual({ occasion: '通勤', manualConditions: ['长途步行'], useAI: true });
+    const style = ++generations === 1 ? { strategy: 'ai', aiReason: '白灰搭配简洁' } : { strategy: 'rules' };
+    return ok(route, { slots: original, reasons: [], missing: [], ...style });
+  });
+  await page.getByText('调整条件').click();
+  const phrase = page.getByLabel('穿搭需求');
+  const notes = page.getByLabel(/手填条件/);
+  await notes.fill('已填写');
+  await phrase.fill('明天通勤要走路');
+  await phrase.press('Enter');
+  await expect(page.getByRole('status')).toContainText('未能提取');
+  await expect(phrase).toHaveValue('明天通勤要走路');
+  await expect(notes).toHaveValue('已填写');
+  await page.getByText('AI 提取条件').click();
+  await expect(notes).toHaveValue('步行');
+  await notes.fill('长途步行');
+  await page.getByLabel(/AI 选搭/).check();
+  await page.getByText('生成搭配').click();
+  await expect(page.getByText(/白灰搭配简洁/)).toBeVisible();
+  await page.getByText('只换鞋').click();
+  await expect(page.getByRole('list', { name: '当前搭配' })).toContainText('帆布鞋');
+  await expect(page.getByText(/白灰搭配简洁/)).toHaveCount(0);
+  await page.getByText('调整条件').click();
+  await page.getByLabel(/AI 选搭/).check();
+  await page.getByText('生成搭配').click();
+  await expect(page.getByText(/已按衣橱规则搭配/)).toBeVisible();
+});

@@ -25,7 +25,7 @@
 | 访客看搭配（UC-21） | [PublicExamples](../client/src/PublicExamples.tsx) 从加载中进入有数据、空列表或失败。切换示例只改当前下标。 | 匿名请求 `GET /public/examples`，省略 Cookie 和成员令牌。退出时取消请求。列表失败可重试，单张图片失败仍保留单品名称。 |
 | 登记衣物（UC-04、05） | [Wardrobe](../client/src/Wardrobe.tsx) 保留分页位置、编辑草稿和待确认的写入。服务端确认后按 itemId 更新列表，切换可穿状态后返回试搭会重新生成。 | [wardrobeApi](../client/src/wardrobeApi.ts) 把上传和登记分开。相同草稿重试沿用幂等键，已确认上传的照片沿用 assetId。列表加载失败重试原偏移量。 |
 | 生成与换鞋（UC-15、08） | [PersonalPreview](../client/src/PersonalPreview.tsx) 保留已确认的条件、单品、推荐理由和缺项。编辑时先保留旧方案。只有完整响应通过校验才替换。 | `POST /outfits/suggestions` 按场合生成整套，或提交原组合并指定鞋位。无替代鞋时保留原鞋，其他位置的缺项保留到整套重新生成。续签失败会清空个人页，普通请求失败可重试。 |
-| 选规格、核对到手价（UC-01、09、10） | [PriceComparison](../client/src/PriceComparison.tsx) 记录款号、规格和是否用券。修改款号立即清除旧结果，切换规格或优惠后重新排序。 | 当前页面由 [prices.ts](../client/src/prices.ts) 计算 DW-101 样例。无匹配时保留输入。同平台多店按一个平台计数。正式查价接口及降级规则见下文「核对黑色 M 码的价格」。 |
+| 选规格、核对到手价（UC-01、09、10） | [PriceComparison](../client/src/PriceComparison.tsx) 记录款号、规格和是否用券。修改款号立即清除旧结果，切换规格或优惠后重新核价。 | 首页由 [prices.ts](../client/src/prices.ts) 计算 DW-101 样例。个人试搭页通过 [priceApi.ts](../client/src/priceApi.ts) 读取目录、规格与报价，沿用成员会话。查无商品保留输入，核价失败可按原规格刷新。同平台多店按一个平台计数。 |
 
 条件编辑、场合标签、锁定照片和会话续签分别对应 [#103](https://github.com/MXH814/DressWell/pull/103)、[#112](https://github.com/MXH814/DressWell/pull/112)、[#149](https://github.com/MXH814/DressWell/pull/149)、[#157](https://github.com/MXH814/DressWell/pull/157)。联调时需同时包含这些改动。
 

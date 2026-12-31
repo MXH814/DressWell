@@ -1,6 +1,6 @@
 # DressWell 服务端自测与客户端联调
 
-以 [OpenAPI 0.1.0-draft.2](openapi.yaml) 为准。服务端在 [services/api-server](../../services/api-server/) 中实现 35 个操作，构建时从契约生成 TypeScript 类型，运行时读取同一份契约注册路由、鉴权、校验参数并设置成功状态码。
+以 [OpenAPI 0.1.0-draft.2](openapi.yaml) 为准。服务端在 [services/api-server](../../services/api-server/) 中实现 41 个操作，构建时从契约生成 TypeScript 类型，运行时读取同一份契约注册路由、鉴权、校验参数并设置成功状态码。
 
 ## 先跑接口
 
@@ -60,6 +60,14 @@ PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
 - 分类沿用 [OpenAPI 的 GarmentCategory](openapi.yaml)，连衣裙用 `dress`，其他品类用 `other`。
 - `--project-pool` 仅登记缺失的款式与规格骨架（新规格尺寸固定为空数组 `[]`），不会覆盖已有款式信息或已有规格的成衣尺寸；只有 `--bundle` 显式传入 `measurements`（按 OpenAPI `Measurement` 校验）才会写入或更新规格尺寸，省略 `measurements` 时保留已有已核实尺寸。
 
+## 成员模型和搜款
+
+Edge 和 NestJS 默认使用规则。启用时，在目标分支的服务端设置 `DRESSWELL_MEMBER_MODELS=true`。使用 GitHub Actions 部署时可在仓库变量中设置同名开关。留空时部署脚本保留 Edge 已有的分支设置，显式设置 `false` 可关闭。模型名由 `CHAT_MODEL_NAME` 与 `VISION_MODEL_NAME` 指定，默认 `bytedance/doubao-seed-2.0-mini`。
+
+服务端仅在鉴权通过后用本次成员令牌请求同分支 HTTPS 网关的 `/v1/chat/completions`，拒绝管理员密钥、匿名密钥、外部地址和重定向。模型只接收用户主动提交的内容。识图只读取本人已确认上传的衣橱照片，选搭只发送条件与候选单品摘要。模型请求限时 12 秒。未启用或模型失败时，识别、对话和条件提取返回空建议，选搭回到规则。
+
+设备端以图搜款和采集价比较独立于模型开关。参见[索引准备和联调方法](../../tools/advisor/README.md)。
+
 ## 客户端需要处理的结果
 
 | 操作 | 页面行为 |
@@ -73,8 +81,8 @@ PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
 
 ## 目前能验收的范围
 
-- 搭配按本人可穿衣物、场合和手填条件匹配标签。明确选中的待购品可以试搭，退货后停止推荐，原方案仍保留保存时的快照。当前流程无需外部模型。
-- 搜款按已核对的款号和可选品牌查询。目录需要已有商品与规格。拍照搜新款、自然语言检索、模型推理和商品池导入不在本契约内。
+- 搭配按本人可穿衣物、场合和手填条件匹配标签。明确选中的待购品可以试搭，退货后停止推荐，原方案仍保留保存时的快照。未启用成员模型时，旧客户端传入 `useAI` 仍按规则搭配。锁定单品或指定换鞋时始终使用规则。
+- 选购通过 GET /catalog/discover 按关键词检索历史商品。GET /catalog/products 默认按款号精确匹配，match=keywords 时按品牌、商品标题、款号及颜色筛选。查价前需核对目录商品与规格。
 - 比价以指定规格的快照为准。默认 `verified_snapshot` 会排除历史报价并过滤模拟样本。课程验收使用隔离进程中的 `acceptance_fixture`，生产环境禁止此模式。客户端请求不能切换数据模式。
 - 账号、衣橱、候选、搭配、反馈和报价维护均经过归属或角色检查。报价维护者不能读取私人衣橱，普通用户不能维护报价。候选留用和退货会在同一个数据库事务里更新关联衣物。
 
@@ -99,7 +107,7 @@ PRICE_EVIDENCE_MODE=acceptance_fixture npm run api:selftest -- --serve
 
 共享云端默认采用**纯 AIDAP 一键部署模式**（无需额外开通 `veFaaS` / `Serverless APIG` 或设置 `UPSTREAM_API_BASE_URL`）：
 
-- [Edge 网关](../../supabase/functions/api-proxy/index.ts)直接承载全部 35 个 OpenAPI 客户端接口与 3 个 `/api/v1/product-pool/*` 维护接口；关键写操作与多表事务通过 [PostgreSQL 事务 RPC](../../infra/aidap/client-api.sql)（仅授予 `service_role`）在数据库单事务内完成 `User FOR UPDATE` 行锁与 `WriteReceipt` 幂等重放。
+- [Edge 网关](../../supabase/functions/api-proxy/index.ts)直接承载全部 41 个 OpenAPI 客户端接口与 3 个 `/api/v1/product-pool/*` 维护接口；关键写操作与多表事务通过 [PostgreSQL 事务 RPC](../../infra/aidap/client-api.sql)（仅授予 `service_role`）在数据库单事务内完成 `User FOR UPDATE` 行锁与 `WriteReceipt` 幂等重放。
 - 若后续需要切到已独立部署的 NestJS 上游，只需在 GitHub Actions 仓库密钥中配置 `UPSTREAM_API_BASE_URL`（不含 `/api/v1`，且与网关自身地址区分），`api-proxy` 会自动透明转发客户端接口并继续直连处理 `/api/v1/product-pool/*`，部署脚本默认不会调用 `ve vefaas`；仅当显式设置仓库变量 `DEPLOY_VEFAAS_API=true` 时才同步托管发布 `veFaaS`。
 - 发布结束后，部署门禁必须经统一网关读取 `GET /api/v1/health/ready`、`GET /api/v1/public/examples`（确认返回带单品的 `everyday-denim`）与 `GET /api/v1/product-pool/stats`，任一项不通过即失败退出。
 - `services/api-server` 保留为本地参考实现与离线目录同步工具。上表 147 次请求来自当时的 `api.test.mjs` 契约主流程。[CI](../../.github/workflows/check-aidap.yml#L162-L205)另用 `edge-parity.test.mjs` 直接对照 NestJS 和 Edge 的零元券、输入边界与快照一致性。默认模式下的历史样本排除由 `evidence.test.mjs` 检查，比价并发由 `pricing.mjs` 检查。

@@ -50,7 +50,7 @@ try {
     return data;
   }
   async function signIn(label) {
-    await page.goto('http://127.0.0.1:55231/');
+    await page.goto('http://127.0.0.1:55231/#demo');
     await button('我的鞋柜').click();
     await button('连接个人衣橱').click();
     await page.getByLabel('邮箱').fill(credentials.email);
@@ -59,7 +59,9 @@ try {
   }
   const empty = await signIn('empty wardrobe');
   assert.equal(empty.slots.length, 0);
-  await expect(status).toContainText('鞋');
+  await expect(button('添加衣物')).toBeVisible();
+  await button('首页').click();
+  await button('退出登录').click();
   await addGarment(member, 'shirt', 'top', '白衬衫');
   await addGarment(member, 'jeans', 'bottom', '原色牛仔裤');
   await addGarment(member, 'sneakers', 'shoes', '白运动鞋');
@@ -102,8 +104,9 @@ try {
   // A different session changes the current shoe while this page is open.
   // The real API returns a conflict. The client must retain its preview.
   await page.setViewportSize({ width: 360, height: 800 });
-  const displayed = () => page.locator('.garments strong').allTextContents();
+  const displayed = () => page.locator('.garments li span').allTextContents();
   const last = await displayed();
+  assert.equal(last.length, 3);
   const shoeId = after.slots.find(s => s.position === 'shoes').source.itemId;
   const change = wearability => member.call('updateWardrobeItem', {
     path: { itemId: shoeId }, body: { wearability },

@@ -1,4 +1,4 @@
-import { ApiError, request } from './previewApi';
+import { ApiError, request, type Slot } from './previewApi';
 
 export const categories = {
   top: '上装', bottom: '下装', outerwear: '外套', dress: '连衣裙',
@@ -9,24 +9,28 @@ export type Item = {
   itemId: string;
   title: string;
   category: Category;
+  color?: string | null;
   sceneTags?: string[];
   wearability: 'wearable' | 'unavailable' | 'returned';
-  image: { signedUrl: string | null } | null;
+  image: Slot['image'];
 };
 type Page = { items: Item[]; total: number };
 export type Draft = {
   title: string;
   category: Category;
+  color?: string | null;
   sceneTags?: string[];
-  photo?: File;
-  uploadKey: string;
+  photo?: PhotoUpload;
   createKey: string;
-  assetId?: string;
 };
+
+export type PhotoUpload = { file: File; key: string; assetId?: string };
+export type Garment = { styleCode?: string; title: string; color: string; category: Category };
 
 function validItem(item: Item) {
   return typeof item?.itemId === 'string' && item.itemId.length > 0 &&
     typeof item.title === 'string' && Object.hasOwn(categories, item.category) &&
+    (item.color == null || typeof item.color === 'string') &&
     (item.sceneTags === undefined || (Array.isArray(item.sceneTags) &&
       item.sceneTags.every(tag => typeof tag === 'string'))) &&
     ['wearable', 'unavailable', 'returned'].includes(item.wearability);
@@ -41,18 +45,21 @@ export async function listItems(token: string, offset: number): Promise<Page> {
   return page;
 }
 
-async function uploadPhoto(token: string, file: File, key: string): Promise<string> {
+export async function uploadPhoto(token: string, photo: PhotoUpload, sourceType: 'wardrobe_photo' | 'candidate_screenshot' = 'wardrobe_photo'): Promise<string> {
+  if (photo.assetId) return photo.assetId;
+  const { file, key } = photo;
   if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) || !file.size || file.size > 15 * 1024 * 1024) {
     throw new Error('请选择 15 MB 以内的 JPEG、PNG、WebP 或 HEIC/HEIF 照片。');
   }
   let ticket;
   try {
     ticket = await request('assets/images/upload-url', {
-      contentType: file.type, sizeBytes: file.size, sourceType: 'wardrobe_photo',
+      contentType: file.type, sizeBytes: file.size, sourceType,
     }, token, 'POST', key);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'UPLOAD_ALREADY_COMPLETED' && error.details?.assetId) {
-      return error.details.assetId;
+      photo.assetId = error.details.assetId;
+      return photo.assetId;
     }
     throw error;
   }
@@ -65,16 +72,29 @@ async function uploadPhoto(token: string, file: File, key: string): Promise<stri
   if (!upload.ok) throw new Error('照片上传失败，请重试。');
   const saved = await request('assets/images/' + encodeURIComponent(assetId) + '/complete', undefined, token);
   if (saved.assetId !== assetId || saved.uploadStatus !== 'uploaded') throw new Error('照片确认失败，请重试。');
+  photo.assetId = assetId;
   return assetId;
 }
 
+export async function recognizePhoto(token: string, photo: PhotoUpload): Promise<Garment | null> {
+  const assetId = await uploadPhoto(token, photo);
+  const { garment } = await request('wardrobe/recognitions', { assetId }, token);
+  if (garment === null) return null;
+  if (!garment || !Object.hasOwn(categories, garment.category) ||
+      ![garment.title, garment.color].every(s => typeof s === 'string' && s.trim() && [...s].length <= 80)) {
+    throw new Error('未能识别，请手动填写。');
+  }
+  return garment;
+}
+
 export async function saveItem(token: string, draft: Draft, existing?: Item): Promise<Item> {
-  if (draft.photo && !draft.assetId) draft.assetId = await uploadPhoto(token, draft.photo, draft.uploadKey);
+  const assetId = draft.photo && await uploadPhoto(token, draft.photo);
   const title = draft.title.trim();
   const body = {
     ...(!existing || existing.category !== draft.category ? { category: draft.category } : {}),
     ...(title && title !== existing?.title && { title }),
-    ...(draft.assetId && { primaryAssetId: draft.assetId }),
+    ...(assetId && { primaryAssetId: assetId }),
+    ...(draft.color !== undefined && { color: draft.color }),
     ...(draft.sceneTags !== undefined && { sceneTags: draft.sceneTags }),
   };
   if (existing) return updateItem(token, existing.itemId, body);

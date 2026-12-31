@@ -1,16 +1,16 @@
 .wardrobe .personal { padding-top: 10px; }
-.wardrobe .personal select { font: inherit; padding: 10px; background: white; border: 1px solid #cbc9c0; border-radius: 4px; }
+.wardrobe .personal select { font: inherit; padding: 10px; background: white; border: 1px solid #cbc9c0; border-radius: 8px; }
 .wardrobe .personal label, .wardrobe .personal input { min-width: 0; }
 .wardrobe .swap { justify-content: center; }
 .wardrobe .feedback { overflow-wrap: anywhere; }
 .rack { list-style: none; margin: 0; padding: 0; }
-.rack li { display: grid; grid-template-columns: 56px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid #dedbd2; }
-.rack img, .swatch { width: 56px; height: 65px; object-fit: cover; border-radius: 4px; background: #efeee8; }
+.rack li { display: grid; grid-template-columns: 62px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line); }
+.rack img, .swatch { width: 62px; height: 74px; object-fit: contain; padding:4px; border-radius: 8px; background: var(--tint); }
 .swatch { display: grid; place-items: center; font-size: 12px; }
 .edit-item { text-align: left; padding: 6px 0; background: none; overflow-wrap: anywhere; }
-.edit-item strong { display: block; font-weight: 550; }
-.wear { font-size: 13px; border-radius: 6px; padding: 12px 9px; background: #eeeae5; }
-.wear[aria-checked=true] { background: #e1e9dc; color: #35472e; }
+.edit-item strong { display:block; font-weight:550; margin-bottom:3px }
+.wear { font-size: 13px; border-radius: 18px; padding: 10px 12px; background: #eeeae5; }
+.wear[aria-checked=true] { background: #edf2eb; color: #3e5941; }
 .wardrobe .scene-tags { min-width: 0; }
 .tag-entry { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .tag-entry .text-button { flex: none; padding: 0 10px; color: #713f4b; }
@@ -21,4 +21,23 @@
   .wardrobe .personal { padding: 5px 0; }
   .wardrobe .feedback:empty { min-height: 0; margin: 0; }
   .wardrobe .personal form { gap: 8px; margin-top: 10px; }
+}
+
+.wardrobe h1 {margin:10px 0 16px}
+.wardrobe .rack {margin-top:12px}
+.wardrobe .tag-summary {margin-top:2px}
+.wardrobe .hint {text-align:center;padding:30px}
+
+.edit-item {position:relative;padding-right:24px}
+.edit-item .lucide {position:absolute;top:calc(50% - 7px);right:0;width:14px;height:14px;color:var(--muted)}
+.edit-item .tag-summary {display:inline}
+.edit-item .tag-summary::before {content:' · '}
+
+.wardrobe .personal form {grid-template-columns:repeat(2,minmax(0,1fr))}
+.wardrobe form > :not(.item-field) {grid-column:1 / -1}
+@media (max-height:640px) {
+  .wardrobe h1 {margin:0 0 5px}
+  .wardrobe .personal label {gap:4px}
+  .wardrobe .personal :is(input:not([type=checkbox]),select) {padding:8px}
+  .wardrobe .personal .ai-opt-in {min-height:29px}
 }

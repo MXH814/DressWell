@@ -292,15 +292,9 @@ aidap_cli ai-gateway quota set-default \
   --image-limit 200 \
   "${SUPA_FLAGS[@]}" >/dev/null 2>&1 || true
 
-AI_GW_KEY="${AIDAP_AI_GATEWAY_API_KEY:-$SUPABASE_SERVICE_ROLE_KEY}"
-export VISION_PROVIDER="${VISION_PROVIDER:-aidap_ai_gateway}"
-export VISION_MODEL_BASE_URL="${VISION_MODEL_BASE_URL:-${SUPABASE_URL}/v1}"
+# Member inference uses only the signed-in user's token and this branch's own gateway.
 export VISION_MODEL_NAME="${VISION_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
-export VISION_MODEL_API_KEY="${VISION_MODEL_API_KEY:-$AI_GW_KEY}"
-export CHAT_PROVIDER="${CHAT_PROVIDER:-aidap_ai_gateway}"
-export CHAT_MODEL_BASE_URL="${CHAT_MODEL_BASE_URL:-${SUPABASE_URL}/v1}"
 export CHAT_MODEL_NAME="${CHAT_MODEL_NAME:-bytedance/doubao-seed-2.0-mini}"
-export CHAT_MODEL_API_KEY="${CHAT_MODEL_API_KEY:-$AI_GW_KEY}"
 
 # ============================================================================
 # 5. Optional Managed veFaaS Deployment (opt-in via DEPLOY_VEFAAS_API=true)
@@ -349,8 +343,7 @@ keys = [
     "AIDAP_BRANCH_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY",
     "AUTH_PROVIDER", "AUTH_ALLOW_ANONYMOUS", "OBJECT_STORAGE_PROVIDER",
     "SUPABASE_STORAGE_BUCKET_USER_PHOTOS", "SUPABASE_STORAGE_BUCKET_CATALOG_ASSETS",
-    "VISION_PROVIDER", "VISION_MODEL_BASE_URL", "VISION_MODEL_NAME", "VISION_MODEL_API_KEY",
-    "CHAT_PROVIDER", "CHAT_MODEL_BASE_URL", "CHAT_MODEL_NAME", "CHAT_MODEL_API_KEY",
+    "DRESSWELL_MEMBER_MODELS", "VISION_MODEL_NAME", "CHAT_MODEL_NAME",
     "JWT_SECRET", "MAINTENANCE_API_TOKEN",
 ]
 defaults = {
@@ -391,7 +384,7 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
 elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
   echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
 elif [[ "$DEPLOY_MODE" == full ]]; then
-  echo "  Pure AIDAP Edge mode active: 35 client API endpoints + product-pool run natively in AIDAP api-proxy."
+  echo "  Pure AIDAP Edge mode active: 41 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else
   echo "  Infrastructure only: no API workspace in this checkout."
 fi
@@ -415,7 +408,13 @@ pairs = {
     "UPSTREAM_API_BASE_URL": os.environ.get("UPSTREAM_API_BASE_URL", ""),
     "MAINTENANCE_API_TOKEN": os.environ.get("MAINTENANCE_API_TOKEN", ""),
     "NODE_ENV": "production",
+    "VISION_MODEL_NAME": os.environ["VISION_MODEL_NAME"],
+    "CHAT_MODEL_NAME": os.environ["CHAT_MODEL_NAME"],
 }
+# An unset Actions variable must not overwrite a branch-specific opt-in.
+enabled = os.environ.get("DRESSWELL_MEMBER_MODELS")
+if enabled in ("true", "false"):
+    pairs["DRESSWELL_MEMBER_MODELS"] = enabled
 with open(target, "w", encoding="utf-8") as f:
     for k, v in pairs.items():
         if v is not None:

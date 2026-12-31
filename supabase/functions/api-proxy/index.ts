@@ -1,3 +1,4 @@
+import { memberModels } from "./stylist.ts";
 import { type EdgeEnv, handleClientApi } from "./client-api.ts";
 import { ApiProblem } from "./domain.ts";
 import { handlePool, PoolError, poolPath } from "./product-pool.ts";
@@ -132,6 +133,7 @@ function readEnv(): EdgeEnv {
       ? "acceptance_fixture"
       : "verified_snapshot";
   return {
+    memberModels: memberModels(name => Deno.env.get(name)),
     supabaseUrl,
     anonKey,
     serviceRoleKey,

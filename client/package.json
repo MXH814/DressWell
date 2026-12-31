@@ -7,13 +7,20 @@
     "node": ">=24"
   },
   "scripts": {
+    "predev": "npm run advisor:prepare",
     "dev": "vite",
+    "prebuild": "npm run advisor:prepare",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/outfit.test.ts tests/prices.test.ts tests/session.test.ts",
-    "test:ui": "playwright test"
+    "test": "node --test tests/outfit.test.ts tests/prices.test.ts tests/session.test.ts tests/advisor-assets.test.ts",
+    "test:ui": "playwright test",
+    "preteam": "npm run advisor:prepare",
+    "team": "node team.mjs",
+    "advisor:prepare": "node scripts/prepare-advisor.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.35",
+    "lucide-react": "0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

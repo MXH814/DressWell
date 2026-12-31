@@ -1,4 +1,5 @@
-export type Session = { userId: string; accessToken: string; refreshToken: string };
+export type Role = 'member' | 'quote_maintainer';
+export type Session = { role?: Role; userId: string; accessToken: string; refreshToken: string };
 type Source = { type: 'wardrobe'; itemId: string } | { type: 'candidate'; candidateId: string };
 export type Slot = {
   position: string;
@@ -9,7 +10,7 @@ export type Slot = {
   image: { assetId: string; signedUrl: string | null; expiresAt: string | null } | null;
 };
 export type Conditions = { occasion: string; manualConditions: string[] };
-export type Suggestion = { slots: Slot[]; reasons: string[]; missing: { position: string; reason: string }[] };
+export type Suggestion = { strategy?: 'rules' | 'ai'; aiReason?: string; slots: Slot[]; reasons: string[]; missing: { position: string; reason: string }[] };
 
 export class ApiError extends Error {
   status: number;
@@ -48,7 +49,8 @@ export function apiUrl(path: string, configured: string = import.meta.env?.VITE_
 }
 
 export async function request(path: string, body: unknown, token?: string, method = 'POST', key?: string) {
-  const response = await fetch(apiUrl(path), {
+  const url = apiUrl(path);
+  const send = () => fetch(url, {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
@@ -58,7 +60,12 @@ export async function request(path: string, body: unknown, token?: string, metho
     body: JSON.stringify(body),
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(path === 'wardrobe/recognitions' ? 22000 : 16000),
+  });
+  // Retry only an interrupted read. Write retries require a deliberate user action.
+  const response = await send().catch(error => {
+    if (method !== 'GET' || !(error instanceof TypeError)) throw error;
+    return send();
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true || !result.data) {
@@ -69,26 +76,41 @@ export async function request(path: string, body: unknown, token?: string, metho
   return result.data;
 }
 
-export async function startSession(credentials: { email: string; password: string } | { refreshToken: string }): Promise<Session> {
-  const result = await request('auth/' + ('email' in credentials ? 'login' : 'refresh'), credentials);
+export async function startSession(credentials: { email: string; password: string } | { refreshToken: string },
+  action: 'login' | 'register' = 'login', role: Role = 'member'): Promise<Session> {
+  const result = await request('auth/' + ('email' in credentials ? action : 'refresh'), credentials);
   const { user, confirmationRequired, tokenType, expiresIn, accessToken, refreshToken } = result;
-  if (confirmationRequired === true) throw new Error('请先完成邮箱确认，再登录。');
-  if (user?.role !== 'member') throw new Error('请使用成员账号登录个人衣橱。');
+  if (confirmationRequired === true) throw new ApiError(403, 'CONFIRMATION_REQUIRED', '请先完成邮箱确认，再登录。');
+  if (user?.role !== role) throw new Error(role === 'member' ? '请使用成员账号登录个人衣橱。' : '请使用报价维护者账号登录。');
   if (confirmationRequired !== false || tokenType !== 'Bearer' || !Number.isInteger(expiresIn) || expiresIn < 1 ||
       typeof user.userId !== 'string' || !user.userId.trim() ||
       typeof accessToken !== 'string' || !accessToken.trim() ||
       typeof refreshToken !== 'string' || !refreshToken.trim()) throw new Error('登录信息无效，请重新登录。');
-  return { userId: user.userId, accessToken, refreshToken };
+  return { userId: user.userId, accessToken, refreshToken, role };
 }
 
-function validImage(image: Slot['image']) {
+export function privateImageUrl(value?: string | null): string | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value, location.origin);
+    if (url.username || url.password) return;
+    if (url.protocol === 'https:' || url.origin === location.origin && url.protocol === 'http:') return url.href;
+    const storage = import.meta.env.VITE_LOCAL_STORAGE_ORIGIN || 'http://127.0.0.1:55221';
+    if (location.hostname === '127.0.0.1' && url.hostname === '127.0.0.1' && url.origin === storage &&
+        url.pathname.startsWith('/storage/v1/object/sign/')) return url.href;
+  } catch {
+    return;
+  }
+}
+
+export function validImage(image: Slot['image']) {
   if (image === null) return true;
   return typeof image?.assetId === 'string' && image.assetId.trim().length > 0 &&
     (image.signedUrl === null || typeof image.signedUrl === 'string') &&
     (image.expiresAt === null || typeof image.expiresAt === 'string');
 }
 
-function validSlot(slot: Slot) {
+export function validSlot(slot: Slot) {
   const source = slot?.source;
   const id = source?.type === 'wardrobe' ? source.itemId : source?.type === 'candidate' ? source.candidateId : null;
   return typeof id === 'string' && id.length > 0 && typeof slot.position === 'string' &&
@@ -96,12 +118,22 @@ function validSlot(slot: Slot) {
     typeof slot.availability === 'string' && validImage(slot.image);
 }
 
-function sameSource(a: Source, b: Source) {
+export function sameSource(a: Source, b: Source) {
   return a.type === 'wardrobe' ? b.type === 'wardrobe' && a.itemId === b.itemId :
     b.type === 'candidate' && a.candidateId === b.candidateId;
 }
 
-export async function suggest(accessToken: string, conditions: Conditions, current?: Slot[]): Promise<Suggestion> {
+export async function parseConditions(token: string, text: string): Promise<Conditions> {
+  const { conditions } = await request('outfits/conditions', { text }, token);
+  const field = (v: unknown) => typeof v === 'string' && v.trim() && [...v].length <= 60;
+  if (!conditions || !field(conditions.occasion) || !Array.isArray(conditions.manualConditions) ||
+      conditions.manualConditions.length > 8 || !conditions.manualConditions.every(field)) {
+    throw new Error('未能提取条件，可直接手填。');
+  }
+  return conditions;
+}
+
+export async function suggest(accessToken: string, conditions: Conditions, current?: Slot[], useAI = false): Promise<Suggestion> {
   const body = {
     occasion: conditions.occasion, manualConditions: conditions.manualConditions,
     ...(current && {
@@ -113,7 +145,11 @@ export async function suggest(accessToken: string, conditions: Conditions, curre
       replacePosition: 'shoes',
     }),
   };
-  const data = await request('outfits/suggestions', body, accessToken) as Suggestion;
+  const assisted = useAI && !current;
+  const data = await request('outfits/suggestions', assisted ? { ...body, useAI: true } : body, accessToken) as Suggestion;
+  if (data.strategy === 'ai' && (!assisted || typeof data.aiReason !== 'string' || !data.aiReason.trim())) {
+    throw new Error('搭配建议不可用，请重新生成。');
+  }
   if (!Array.isArray(data.slots) || !data.slots.every(validSlot) ||
       new Set(data.slots.map(s => s.position)).size !== data.slots.length ||
       !Array.isArray(data.reasons) || !data.reasons.every(reason => typeof reason === 'string') ||
@@ -148,7 +184,7 @@ export async function suggest(accessToken: string, conditions: Conditions, curre
 const renewals = new WeakMap<Session, Promise<Session>>();
 
 async function renew(session: Session, onRefresh: (next: Session) => void) {
-  const next = await startSession({ refreshToken: session.refreshToken });
+  const next = await startSession({ refreshToken: session.refreshToken }, 'login', session.role);
   if (next.userId !== session.userId) throw new Error('成员已变更。');
   onRefresh(next);
   return next;

@@ -9,7 +9,7 @@ const fail = (route: Route) => route.fulfill({ status: 503, json: { success: fal
 async function enter(page: Page) {
   await page.route('**/api/v1/auth/login', route => success(route, member('demo', 'refresh')));
   await page.route('**/api/v1/outfits/suggestions', route => success(route, { slots: [], missing: [], reasons: [] }));
-  await page.goto('/');
+  await page.goto('/#demo');
   await page.getByRole('button', { name: '我的鞋柜' }).click();
   await page.getByText('连接个人衣橱').click();
   await page.getByLabel('邮箱').fill('test@example.test');
@@ -87,7 +87,7 @@ test('registers with a photo, retries safely and edits the category', async ({ p
   await page.getByText('短夹克', { exact: true }).click();
   await page.getByLabel('类别').selectOption('top');
   await save.click();
-  await expect(page.getByText('上装 · 编辑')).toBeVisible();
+  await expect(page.getByRole('button', { name: /短夹克.*上装/ })).toBeVisible();
   expect(uploads).toBe(2);
   expect(writes).toBe(2);
 });
@@ -322,3 +322,46 @@ for (const clearFirst of [false, true]) {
     await expect(remove).toHaveCount(clearFirst ? 1 : 0);
   });
 }
+
+test('photo recognition is optional, respects edits and reuses the confirmed upload on a retry', async ({ page }) => {
+  let uploads = 0;
+  let saves = 0;
+  await page.route('**/api/v1/wardrobe/items**', route => {
+    const req = route.request();
+    if (req.method() === 'GET') return success(route, { items: [], total: 0 });
+    expect(req.postDataJSON()).toEqual({ title: '我的夹克', color: '深蓝', category: 'outerwear', primaryAssetId: 'photo2' });
+    return ++saves === 1 ? fail(route) : success(route, { ...item, title: '我的夹克', color: '深蓝' }, 201);
+  });
+  await page.route('**/assets/images/upload-url', route => success(route, {
+    assetId: 'photo' + ++uploads,
+    uploadTarget: { method: 'PUT', uploadUrl: 'https://storage.example.test/put', headers: {} },
+  }, 201));
+  await page.route('https://storage.example.test/put', route => route.fulfill({
+    status: 200, headers: { 'Access-Control-Allow-Origin': '*' },
+  }));
+  await page.route('**/assets/images/*/complete', route => success(route, { assetId: 'photo' + uploads, uploadStatus: 'uploaded' }));
+  await page.route('**/wardrobe/recognitions', route => {
+    expect(route.request().postDataJSON()).toEqual({ assetId: 'photo' + uploads });
+    const garment = uploads === 1 ? { title: '衬衫', color: '白色', category: 'top' } : null;
+    return success(route, { garment });
+  });
+  await enter(page);
+  await page.getByText('＋ 登记衣物').click();
+  await page.getByLabel(/照片/).setInputFiles('src/assets/shirt.webp');
+  expect(uploads).toBe(0);
+  await page.getByLabel(/自动识别/).check();
+  await expect(page.getByLabel('名称')).toHaveValue('衬衫');
+  await expect(page.getByLabel('颜色')).toHaveValue('白色');
+  await page.getByLabel('名称').fill('我的夹克');
+  await page.getByLabel(/照片/).setInputFiles('src/assets/jeans.webp');
+  await expect(page.getByRole('status')).toContainText('手动填写');
+  await expect(page.getByLabel('颜色')).toHaveValue('');
+  await expect(page.getByLabel('名称')).toHaveValue('我的夹克');
+  await page.getByLabel('类别').selectOption('outerwear');
+  await page.getByLabel('颜色').fill('深蓝');
+  await page.getByText('保存衣物').click();
+  await expect(page.getByRole('status')).toContainText('暂时不可用');
+  await page.getByText('保存衣物').click();
+  await expect(page.getByRole('status')).toContainText('已保存');
+  expect(uploads).toBe(2);
+});

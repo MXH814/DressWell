@@ -8,6 +8,10 @@ test('eligible discounts and shipping determine the final order', () => {
   assert.deepEqual(offers.valid.map(q => [q.platform, q.payableMinor]), [['B', 15900], ['A', 16700]]);
   assert.deepEqual(compareSamples('black-m', false).valid.map(q => q.payableMinor), [16700, 16900]);
   assert.deepEqual(offers.excluded.find(q => q.quoteId === 'b2')?.reasons, ['用券资格待核实', '运费待核实']);
+  const noCoupon = compareSamples('black-m', false).excluded.find(q => q.quoteId === 'b2');
+  assert.equal(noCoupon?.discountMinor, 0);
+  assert.equal(noCoupon?.shippingMinor, null);
+  assert.deepEqual(noCoupon?.reasons, ['运费待核实']);
   assert.deepEqual(offers.excluded.find(q => q.quoteId === 'a2')?.reasons, ['已失效']);
 });
 
