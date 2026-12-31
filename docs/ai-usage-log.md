@@ -58,3 +58,12 @@ Codex 对照 [#169 的修订提交](https://github.com/MXH814/DressWell/commit/4
 - [跨平台比价 P01–P06](lesson-7-acceptance.md#跨平台比价)覆盖规格、券资格、失效与待核实报价、平台降级及多项排除原因。用模拟报价调用 `compareQuotes` 核对排序、排除和平台数。按 OpenAPI 检查维护角色、报价标识、作废参数、重试规则及报价和历史字段，未执行真实作废写入。
 
 [#169 合入主分支](https://github.com/MXH814/DressWell/commit/a05a549ede7563f9a7ede90dc409610cb3d891f3)后，Codex 确认两份详设与 `38b7268` 一致，并按胡知鱼的要求提交了[需求侧补充批准](https://github.com/MXH814/DressWell/pull/169#pullrequestreview-6498708569)。该批准仅针对 #169 的详设。[本次追溯更新 #178](https://github.com/MXH814/DressWell/issues/178) 另行评审。
+
+## 12 月 31 日 · 第二轮用户验收
+
+[任务 #208](https://github.com/MXH814/DressWell/issues/208) · [逐项记录](v02-user-acceptance.md) · [需求矩阵](requirements-traceability.md)
+
+- **已有评审**　马祥珲[复核 #179](https://github.com/MXH814/DressWell/pull/179#pullrequestreview-6499067164)时确认详设引用、报价维护契约及上轮回归范围。同步主分支后，两份受审文档内容未变，[#179 已合入](https://github.com/MXH814/DressWell/commit/84d2cffc5ebece943bf760616db0c4b1021522d6)。本次另据 [#113 的后续记录](https://github.com/MXH814/DressWell/issues/113#issuecomment-8059777738)将共享环境双账号私图隔离改为已验证，保留真机待验。
+- **AI 参与**　Codex 对照 SRS v1.0、需求矩阵、页面测试和 PR 记录整理 11 条故事，编写本地查价计时脚本，运行客户端单测、双视口回归和领域函数抽查。报告初稿、脚本及检查由 Codex 完成，未修改产品需求或业务实现。
+- **校正与验证**　原有比价记录只计本机 HTTP 耗时。本次从页面点击计到新列表可见，逐项核对价格与来源，在临时副本改错一个链接、增加一分钱均触发断言。登录、商品目录和优惠资格仍为样例。断网恢复数据来自 #204 作者的分支记录，未计为本次主分支实测。
+- **待人工复核**　请独立评审者复算有效报价、核对 20 次请求与页面结果，并确认待购重开、维护者权限、真机恢复的验证范围。评审结果和放行决定以本次 PR 与后续验收记录为准。

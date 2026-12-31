@@ -4,6 +4,8 @@
 
 本表沿用 SRS v1.0 的 21 条需求，整合 [#73 的模型复核](https://github.com/MXH814/DressWell/pull/73#pullrequestreview-6293584849)和 [#118 的设计复核](https://github.com/MXH814/DressWell/pull/118#pullrequestreview-6372718345)。[第六课设计追溯](design-traceability.md)按交付增量列出每个用例对应的页面、服务端职责、接口操作与预期结果。[第七课构件追溯](lesson-7-acceptance.md)将穿搭推荐、跨平台比价关联到详细设计和测试用例。
 
+[v0.2 用户验收记录](v02-user-acceptance.md)按故事回查买前操作、报价维护与非功能测试。查价见 [UC-19 页面计时](v02-user-acceptance.md#uc-19-查价计时)，已保存搭配回读见 [UC-22 断网恢复](v02-user-acceptance.md#uc-22-断网恢复)。
+
 本期共 21 个用例，其中 18 个功能用例、3 个非功能需求用例（性能、安全、可用性）。业务描述和 Given / When / Then 见[需求规格说明书](requirements-srs.md)，便于组内阅读的版本见[需求评审清单](第三周需求评审清单.md)。
 
 表中的负责人在 GitHub 上负责需求确认及跟踪。此表记录需求预计交付的增量，开发、测试分工及迭代排期由组长依据团队分工协调。
