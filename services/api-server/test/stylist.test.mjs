@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseOutfit, memberGatewayConfig, memberModels, parseConditions, recognizeGarment } from '../dist/src/stylist.generated.js';
+import { tryOnCapability, chooseOutfit, memberGatewayConfig, memberModels, parseConditions, recognizeGarment } from '../dist/src/stylist.generated.js';
 
 const config = { endpoint: 'https://model.example.test/v1/chat/completions', model: 'test-model', key: 'fixture' };
 const conditions = { occasion: '上班', manualConditions: ['步行'] };
@@ -102,4 +102,34 @@ test('member models bind each request to its own AIDAP origin', async t => {
     parseConditions(memberGatewayConfig(env, 'member', token, 'chat'), '上班步行')));
   assert.deepEqual(both, [conditions,conditions]);
   assert.deepEqual(seen, ['Bearer member-a','Bearer member-b']);
+});
+
+test('four-view capability uses only the member branch and never treats chat as an image editor', async t => {
+  const origin = 'https://br-test.supabase.aidap-global.cn-beijing.volces.com';
+  const gateway = { supabaseUrl: origin, anonKey: 'anon', serviceRoleKey: 'admin', memberModels: { vision: 'MiniMax-M4' } };
+  const check = (env = gateway, role = 'member', token = 'user-jwt') => tryOnCapability(env, role, token);
+  const ids = ['MiniMax-M4', 'bytedance/doubao-seedream-5.0-pro', 'proxy/MiniMax-H3-Image'];
+  const mock = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, origin + '/v1/models');
+    assert.equal(opts.headers.Authorization, 'Bearer user-jwt');
+    assert.equal(opts.redirect, 'error');
+    assert.equal(opts.body, undefined);
+    return Response.json({ data: ids.map(id => ({ id })) });
+  });
+  for (const token of ['anon', 'admin', '']) {
+    assert.equal((await check(gateway, 'member', token)).status, 'disabled');
+  }
+  assert.equal((await check({ ...gateway, supabaseUrl: 'https://other.invalid' })).status, 'disabled');
+  assert.equal((await check(gateway, 'quote_maintainer')).status, 'disabled');
+  assert.equal((await check({ ...gateway, memberModels: undefined })).status, 'disabled');
+  assert.equal(mock.mock.callCount(), 0);
+  assert.equal((await check()).status, 'unsupported');
+  ids.push('MiniMax-H3-Image-Highspeed');
+  assert.deepEqual(await check(), { status: 'ready', origin, model: ids.at(-1) });
+  ids.push('minimax/MiniMax-H3-Image');
+  assert.deepEqual(await check(), { status: 'ready', origin, model: ids.at(-1) });
+  mock.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+  assert.equal((await check()).status, 'quota');
+  mock.mock.mockImplementation(async () => new Response('secret trace', { status: 503 }));
+  assert.deepEqual(await check(), { status: 'unavailable', origin: null, model: null });
 });

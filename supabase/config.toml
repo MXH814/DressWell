@@ -18,5 +18,8 @@ enable_confirmations = false
 [functions.aidap-health]
 verify_jwt = false
 
+[functions.try-on]
+verify_jwt = true
+
 [functions.api-proxy]
 verify_jwt = false

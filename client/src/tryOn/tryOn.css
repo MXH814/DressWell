@@ -1,0 +1,59 @@
+#root button.dw-try, .dw-fit .dw-action {
+  display:inline-flex; justify-content:center; align-items:center; gap:8px; width:100%;
+  min-height:44px; border:none; border-radius:24px; background:#752437; color:white;
+  font-size:14px; font-weight:550; padding:10px 16px;
+}
+#root .layout-panel .dw-try, #root .advisor-outfit .dw-try { margin-top:12px; }
+#root .room-tools .dw-try { flex:1 0 100%; }
+body:has(.dw-fit[open]) { overflow:hidden; }
+dialog.dw-fit {
+  color:var(--ink); background:#fff; margin:auto; padding:0 20px 20px;
+  border:0; border-radius:22px; box-shadow:0 16px 64px #221c1b30;
+  width:min(510px,calc(100vw - 24px)); max-width:none; max-height:calc(100dvh - 32px);
+  overflow:auto; overscroll-behavior:contain;
+}
+.dw-fit::backdrop { background:#17141473; backdrop-filter:blur(4px); }
+.dw-fit-title { display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:1; background:white; padding:12px 0; }
+.dw-fit-title h2 { font-size:19px; }
+.dw-fit-title button { display:grid; place-items:center; width:40px; height:40px; background:var(--tint); border-radius:50%; }
+.dw-fit p, .dw-consent { color:#615d5a; font-size:13px; line-height:1.6; margin:12px 0; }
+.dw-fit p.dw-alert { background:#fcf2ef; color:#752437; padding:14px; border-radius:12px; margin-top:0; }
+.dw-fit h3 { font-size:14px; margin:18px 0 4px; }
+.dw-fit .dw-consent { display:flex; align-items:flex-start; gap:10px; cursor:pointer; margin-bottom:16px; color:var(--ink); }
+.dw-consent span { min-width:0; overflow-wrap:anywhere; }
+.dw-save { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.dw-save a { text-decoration:none; }
+.dw-save button { border-radius:24px; background:var(--tint); }
+.dw-consent input { flex:none; width:18px; height:18px; margin:2px 0; accent-color:#752437; }
+.dw-modes, .dw-angles { display:flex; align-items:center; padding:4px; border-radius:24px; background:#f5f4f1; }
+.dw-modes button, .dw-angles button {
+  display:grid; place-items:center; min-height:38px; flex:1; color:#605d58; border-radius:20px; font-size:13px;
+}
+.dw-modes button[aria-pressed=true] { background:white; color:#752437; font-weight:600; box-shadow:0 2px 5px #4d423b10; }
+.dw-angles { display:grid; grid-template-columns:34px repeat(4,minmax(0,1fr)) 34px; }
+.dw-angles button[aria-pressed=true] { background:#292622; color:white; }
+.dw-items button, .dw-fit .dw-pick { width:100%; display:flex; gap:12px; align-items:center; text-align:left; }
+.dw-fit .dw-pick { justify-content:center; background:#faf8f6; color:#752437; padding:12px; border:1px dashed #b69d97; margin-top:12px; border-radius:12px; min-height:82px; }
+.dw-pick img { width:60px; height:90px; object-fit:contain; }
+.dw-items button { min-height:46px; padding:6px 2px; border-bottom:1px solid var(--line); }
+.dw-items button span { flex:1; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.dw-items small { color:#752437; }
+.dw-items img { width:30px; height:36px; object-fit:contain; border-radius:4px; }
+.dw-results { display:flex; justify-content:center; margin:12px 0; gap:8px; }
+.dw-results figure { margin:0; min-width:0; width:min(100%,33dvh); text-align:center; }
+.dw-results figcaption { font-size:13px; margin-top:6px; }
+.dw-results figure>img, .dw-result { display:block; width:100%; aspect-ratio:2/3; object-fit:contain; background:#f5f4f1; border-radius:14px; }
+.dw-result { overflow:hidden; touch-action:pan-y pinch-zoom; user-select:none; }
+.dw-result img { display:block; width:100%; height:100%; max-width:none; object-fit:contain; }
+.dw-result.cropped img { width:200%; height:200%; }
+@media (max-width:370px) {
+  dialog.dw-fit { padding:0 12px 16px; }
+  .dw-modes button, .dw-angles button { font-size:12px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .dw-fit[open] { animation:dw-in 180ms ease-out; }
+  .dw-modes button, .dw-angles button { transition:background-color .15s, color .15s; }
+  .dw-result img { animation:dw-show .17s ease-out; }
+  @keyframes dw-in { from { opacity:0; transform:translateY(10px); } }
+  @keyframes dw-show { from { opacity:.5; } }
+}

@@ -384,7 +384,7 @@ print(res.get("UploadAddress") or res.get("InnerAddress") or "")
 elif [[ "$DEPLOY_MODE" == full && -n "${UPSTREAM_API_BASE_URL:-}" ]]; then
   echo "  External UPSTREAM_API_BASE_URL configured without DEPLOY_VEFAAS_API=true; skipping veFaaS deployment and configuring Edge forwarding only."
 elif [[ "$DEPLOY_MODE" == full ]]; then
-  echo "  Pure AIDAP Edge mode active: 41 client API endpoints + product-pool run natively in AIDAP api-proxy."
+  echo "  Pure AIDAP Edge mode active: 42 client API endpoints + product-pool run natively in AIDAP api-proxy."
 else
   echo "  Infrastructure only: no API workspace in this checkout."
 fi
@@ -433,6 +433,14 @@ trap - EXIT
 if [[ -f "$ROOT_DIR/supabase/functions/aidap-health/index.ts" ]]; then
   aidap_cli functions deploy aidap-health \
     --no-verify-jwt \
+    --runtime deno \
+    --workspace-id "$WORKSPACE_ID" \
+    --branch-id "$BRANCH_ID" \
+    "${SUPA_FLAGS[@]}"
+fi
+
+if [[ -f "$ROOT_DIR/supabase/functions/try-on/index.ts" ]]; then
+  aidap_cli functions deploy try-on \
     --runtime deno \
     --workspace-id "$WORKSPACE_ID" \
     --branch-id "$BRANCH_ID" \

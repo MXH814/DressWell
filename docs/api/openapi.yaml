@@ -452,6 +452,19 @@ paths:
           $ref: '#/components/responses/ShoppingResults'
         default:
           $ref: '#/components/responses/Error'
+  /outfits/try-on/capability:
+    get:
+      tags: [Outfits]
+      operationId: getTryOnCapability
+      summary: 检查当前成员所在 AIDAP 分支的四面试穿模型
+      description: 仅读取成员可用模型，不提交图片。返回 ready 只代表发现编辑模型，实际编辑权限和结果以生成时为准。
+      x-release: v0.2
+      x-uc: [UC-07]
+      responses:
+        '200':
+          $ref: '#/components/responses/TryOnCapability'
+        default:
+          $ref: '#/components/responses/Error'
   /outfits/conditions:
     post:
       tags: [Outfits]
@@ -1405,6 +1418,14 @@ components:
                 title: { $ref: '#/components/schemas/GarmentText' }
                 category: { $ref: '#/components/schemas/GarmentCategory' }
                 color: { $ref: '#/components/schemas/GarmentText' }
+    TryOnCapability:
+      type: object
+      additionalProperties: false
+      required: [status, origin, model]
+      properties:
+        status: { type: string, enum: [ready, disabled, unavailable, unsupported, quota] }
+        origin: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
     StylingConditionsInput:
       type: object
       additionalProperties: false
@@ -2708,6 +2729,23 @@ components:
               value: { success: true, requestId: req_example, data: { garment: { title: 白衬衫, color: 白色, category: top } }, error: null }
             manual:
               value: { success: true, requestId: req_example, data: { garment: null }, error: null }
+    TryOnCapability:
+      description: 当前成员的生图能力与同分支网关。未启用或不可用时不返回模型名和地址。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateCacheControl'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiSuccess'
+              - type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TryOnCapability'
+          examples:
+            disabled:
+              value: { success: true, requestId: req_example, data: { status: disabled, origin: null, model: null }, error: null }
     StylingConditions:
       description: 从自然语言提取待确认的穿搭条件，失败时 conditions 为 null
       headers:

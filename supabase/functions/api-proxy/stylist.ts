@@ -15,16 +15,22 @@ export interface MemberGateway {
 
 // Only called after authentication. Neither the destination nor the credentials
 // can be overridden by a request body or legacy provider configuration.
-export function memberGatewayConfig(
-  env: MemberGateway, role: string | undefined, token: string, kind: ModelKind,
-): ModelConfig | undefined {
+function memberOrigin(env: MemberGateway, role: string | undefined, token: string) {
   if (!env.memberModels || role !== "member" || !token || /\s/.test(token) ||
       token === env.serviceRoleKey || token === env.anonKey) return;
   const origin = env.supabaseUrl;
   if (!/^https:\/\/br-[a-z0-9-]+\.supabase\.aidap-global\.[a-z0-9-]+\.volces\.com$/.test(origin)) return;
+  return origin;
+}
+
+export function memberGatewayConfig(
+  env: MemberGateway, role: string | undefined, token: string, kind: ModelKind,
+): ModelConfig | undefined {
+  const origin = memberOrigin(env, role, token);
+  if (!origin) return;
   return {
     endpoint: origin + "/v1/chat/completions",
-    model: env.memberModels[kind]?.trim() || "bytedance/doubao-seed-2.0-mini",
+    model: env.memberModels?.[kind]?.trim() || "bytedance/doubao-seed-2.0-mini",
     key: token,
   };
 }
@@ -159,4 +165,33 @@ export async function stylingAdvice(config: ModelConfig | undefined, turns: stri
     '用中文给出具体单品、颜色和搭配理由，必要时追问。不得声称拥有真实价格、库存或用户衣橱信息。' +
     '返回 {"reply":"不超过 220 字的纯文本"}。', JSON.stringify(turns));
   return text(result?.reply, 600) ? result.reply.trim() : null;
+}
+
+// Discovery carries only the current member's JWT. No wardrobe or portrait is sent here.
+// Chat/vision models, including MiniMax-M*, are not image editors.
+export async function tryOnCapability(env: MemberGateway, role: string | undefined, token: string) {
+  const unavailable = (status: "disabled" | "unavailable" | "unsupported" | "quota") =>
+    ({ status, model: null, origin: null });
+  const origin = memberOrigin(env, role, token);
+  if (!origin) return unavailable("disabled");
+  try {
+    const response = await fetch(origin + "/v1/models", {
+      headers: { Authorization: "Bearer " + token },
+      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return unavailable(response.status === 429 ? "quota" : "unavailable");
+    }
+    const catalog = await response.json();
+    if (!Array.isArray(catalog?.data)) return unavailable("unavailable");
+    const findEditor = (id: RegExp) => catalog.data.find((entry: { id?: unknown }) =>
+      typeof entry?.id === "string" && id.test(entry.id));
+    const editor = findEditor(/^(?:minimax\/)?MiniMax-H3-Image$/i) ??
+      findEditor(/^(?:minimax\/)?MiniMax-H3-Image-Highspeed$/i);
+    if (!editor) return unavailable("unsupported");
+    return { status: "ready" as const, model: String(editor.id), origin };
+  } catch {
+    return unavailable("unavailable");
+  }
 }

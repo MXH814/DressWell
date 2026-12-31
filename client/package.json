@@ -12,7 +12,7 @@
     "prebuild": "npm run advisor:prepare",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/outfit.test.ts tests/prices.test.ts tests/session.test.ts tests/advisor-assets.test.ts",
+    "test": "node --test tests/outfit.test.ts tests/prices.test.ts tests/session.test.ts tests/advisor-assets.test.ts tests/try-on.test.ts",
     "test:ui": "playwright test",
     "preteam": "npm run advisor:prepare",
     "team": "node team.mjs",

@@ -15,6 +15,8 @@ try {
 const server = await createServer({
   configFile: false,
   envFile: false,
+  // Pin the image request to the same branch as the API proxy.
+  define: { 'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(gateway) },
   server: {
     host: '127.0.0.1',
     port: 5174,

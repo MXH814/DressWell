@@ -1,4 +1,4 @@
-import { memberGatewayConfig, memberModels, type ModelKind } from './stylist.generated';
+import { memberGatewayConfig, memberModels, tryOnCapability, type ModelKind } from './stylist.generated';
 
 function required(key: string) {
   const value = process.env[key]?.trim();
@@ -27,6 +27,10 @@ const gateway = {
   serviceRoleKey: config.service,
   memberModels: memberModels(name => process.env[name]),
 };
+
+export function memberTryOnCapability(role: string, token: string) {
+  return tryOnCapability(gateway, role, token);
+}
 
 export function memberModel(role: string, token: string, kind: ModelKind) {
   return memberGatewayConfig(gateway, role, token, kind);

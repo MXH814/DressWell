@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { listItems, categories, type Item } from '../wardrobeApi';
 import type { Conditions, Slot } from '../previewApi';
 import { saveLook, type Candidate, type Choice, type Look } from './api';
-import { PhotoTile, specText, useControls, usePages, useWriteKey } from './shared';
+import { TryOn } from '../tryOn/TryOn';
+import { type Member, PhotoTile, specText, useControls, usePages, useWriteKey } from './shared';
 
 export type StartingPoint = { conditions: Conditions; slots: Slot[] };
 const order = ['top', 'dress', 'outerwear', 'bottom', 'shoes', 'accessory'] as const;
@@ -11,10 +12,11 @@ function clashes(a: string, b: string) {
     b === 'dress' && (a === 'top' || a === 'bottom');
 }
 
-export function Trial({ candidate, start, done }: {
+export function Trial({ member, candidate, start, done }: {
+  member: Member;
   candidate?: Candidate; start: StartingPoint; done: (look: Look) => void;
 }) {
-  const { run, notify } = useControls();
+  const { run, notify, busy } = useControls();
   const { rows, ready, more } = usePages(listItems, i => i.itemId);
   const [picked, setPicked] = useState<Record<string, string>>(() => Object.fromEntries(start.slots.flatMap(s =>
     s.source.type === 'wardrobe' && (!candidate || !clashes(s.position, candidate.category))
@@ -73,6 +75,10 @@ export function Trial({ candidate, start, done }: {
         </div>)}
       </div>
       {candidate && <small>{specText(candidate.spec)}</small>}
+      <TryOn member={member} disabled={busy || !ready || !!unresolved.length} garments={[
+        ...chosen.map(item => ({ position: item.category, title: item.title, assetId: item.image?.assetId })),
+        ...(candidate ? [{ position: candidate.category, title: candidate.title, assetId: candidate.screenshot?.assetId }] : []),
+      ]} />
       <h2>从衣橱选择</h2>
       {!!missing.length && <p className="advice">
         暂无可穿的{missing.map(key => categories[key]).join('、')}。{chosen.length ? '可以先保存已选单品，或到衣橱补充。' : '可到衣橱补充。'}

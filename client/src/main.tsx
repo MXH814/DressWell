@@ -79,6 +79,7 @@ function App() {
   const activeSession = useRef(session);
   const [page, setPage] = useState(current);
   const [resumeStaff, setResumeStaff] = useState(false);
+  const [fitLogin, setFitLogin] = useState(false);
   const [pendingItem, setPendingItem] = useState<Piece>();
   const [returnAfterLogin, setReturnAfterLogin] = useState<Page>('home');
   const [context, setContext] = useState('');
@@ -91,7 +92,7 @@ function App() {
   const [from, setFrom] = useState<Page>('home');
   const [selected, setSelected] = useState<string[]>(['knit','denim','suede','bag']);
   useEffect(() => {
-    function pop() { setPage(current()); setLook(undefined); setPhoto(undefined); }
+    function pop() { setFitLogin(false); setPage(current()); setLook(undefined); setPhoto(undefined); }
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
@@ -146,6 +147,10 @@ function App() {
   };
   const home = () => go('home');
   const camera = () => { setFrom(page); go('camera'); };
+  if (!member && page === 'mix' && fitLogin) {
+    return <Login reason="登录后可用当前搭配生成四面图。" resumeStaff={false}
+      onBack={() => setFitLogin(false)} onSuccess={next => { remember(next); setFitLogin(false); }} />;
+  }
   if (!member && pendingItem) {
     return <Login reason={reason} resumeStaff={false} onBack={() => setPendingItem(undefined)} onSuccess={remember}/>;
   }
@@ -181,7 +186,7 @@ function App() {
       <Assistant key={page} mode={page} onAdvisor={file => { setPhoto(file); go('advisor'); }} member={member} context={context} chat={chat} setChat={setChat} search={search} prices={prices}
         onBack={() => go(from !== page && from !== 'prices' ? from : 'home')}
         onLook={conditions => { go('closet'); setLook(conditions); }}/>
-      : <Store page={page} member={member} go={go} search={search} keyword={keyword} setKeyword={setKeyword}
+      : <Store onFitLogin={() => setFitLogin(true)} page={page} member={member} go={go} search={search} keyword={keyword} setKeyword={setKeyword}
           pendingItem={pendingItem} setPendingItem={setPendingItem}
           ask={text => { setContext(text); go('chat'); }} selected={selected} setSelected={setSelected} prices={prices} camera={camera}/>}
   </div>;
