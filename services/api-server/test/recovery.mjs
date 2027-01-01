@@ -102,11 +102,17 @@ async function checkDisplay(page) {
   for (const name of ['原色牛仔裤', '棕色乐福鞋']) {
     await expect(pieces.filter({ hasText: name }).getByText('我的衣橱 · 可穿')).toBeInViewport();
   }
-  await expect(pieces.locator('img')).toHaveCount(3);
+  // A cached image can finish loading before the page shows it.
   await page.waitForFunction(() => {
     const images = [...document.querySelectorAll('.pieces li img')];
-    return images.length === 3 && images.every(img => img.complete && img.naturalWidth > 0);
+    return images.length === 3 && images.every(img => img.complete && img.naturalWidth > 0 &&
+      img.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
   });
+  for (const piece of await pieces.all()) {
+    const image = piece.locator('img');
+    await expect(image).toBeVisible();
+    await expect(image).toBeInViewport({ timeout: 30_000 });
+  }
 }
 
 async function recover(page, saved, round) {
