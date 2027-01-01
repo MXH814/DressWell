@@ -40,8 +40,21 @@ Codex 按课堂反馈统一需求分析规约、矩阵和引用中的 v1.0 标�
 | 马祥珲[复跑客户端测试](https://github.com/MXH814/DressWell/pull/167#pullrequestreview-6479870737)，唐正浩[核对验证范围](https://github.com/MXH814/DressWell/pull/167#pullrequestreview-6481901236) | 分开记录主分支和手填条件分支。样例、模拟接口及服务端单独验证均不足以判定真机全流程通过。 |
 | 马祥珲要求详设修正[替换缺项结构](https://github.com/MXH814/DressWell/pull/169#discussion_r5034877491)并[补齐报价维护契约](https://github.com/MXH814/DressWell/pull/169#discussion_r5034877498) | 对照当前契约，用数组元素的位置和原因判断无替代，补列作废所需的报价标识、幂等键、状态和原因。详设修订由原 PR 跟踪。 |
 
-### 本次检查与待复核项
+### 本次检查
 
 Codex 在主分支 [c39902d](https://github.com/MXH814/DressWell/commit/c39902d35db968b63b0e334dbaaac815fdc3adaa) 的[推荐和比价函数](../supabase/functions/api-proxy/domain.ts)上用 Node.js 24.16.0 做了本地抽查。构造已筛选衣物和模拟报价，核对手填条件、空衣橱、连衣裙互斥、锁定与缺项、两种券资格的排序、同平台多店、到期与零有效报价、运费和券资格同时未知，结果符合表中对应预期。未执行数据库筛选、维护写入、页面联调或非功能实测。
 
-上述评审针对各自原稿。[本次任务](https://github.com/MXH814/DressWell/issues/170)的独立人工复核待完成，重点核对详设修订后的对应条款、三轮验收范围与证据。复核后按实际评审人、日期、提交和采纳或退回理由补记。
+### 第七课评审与跟进
+
+12 月 24 日，马祥珲[批准了 PR #171 的 `08c013b` 版本](https://github.com/MXH814/DressWell/pull/171#pullrequestreview-6493158243)。他确认三轮分别覆盖 6、11、4 个用例，未发现重复或遗漏，两个构件的追溯表覆盖全部 14 条测试用例，并建议在 #169 修订后复查详设链接。
+
+同日，Codex 对照 #169 的 `8a9e025` 稿逐项核对了 10 处引用，补上章节号并调整行号范围。[穿搭推荐](lesson-7-acceptance.md#穿搭推荐)的可穿筛选同时涉及第 3.1 节的实物去重和第 4.1 节的衣橱筛选。[跨平台比价](lesson-7-acceptance.md#跨平台比价)第 4.4 节说明作废与重试，维护请求与响应字段另查 OpenAPI。
+
+### 12 月 25 日 · 第七课详设复核
+
+Codex 对照 [#169 的修订提交](https://github.com/MXH814/DressWell/commit/483c8327c8f48fe7fa3ca15760ec69f59071bd4b)与复核版本 `38b7268`，逐项检查 [#171 合入的验收表](https://github.com/MXH814/DressWell/blob/593cef753b767f12e049c89d1b58b1a946b1f82a/docs/lesson-7-acceptance.md)、需求矩阵、OpenAPI 和 14 条[构件用例](test-cases.md)。两张表的 10 处详设引用均已换用修订版本。比价稿新增第 2.3 节后，第 4.1 至 4.4 节各下移 17 行，另在 P03 补充维护契约入口。
+
+- [穿搭推荐 R01–R08](lesson-7-acceptance.md#穿搭推荐)覆盖可穿筛选、场合与条件、空衣橱、锁定换鞋和异常恢复。用空候选分别调用 `buildOutfitSuggestion` 替换下装和鞋，原组合保留，`missing` 数组分别返回 `bottom` 和 `shoes` 及对应原因。R06、R08 的输入保留与拒绝异常响应由客户端验证。
+- [跨平台比价 P01–P06](lesson-7-acceptance.md#跨平台比价)覆盖规格、券资格、失效与待核实报价、平台降级及多项排除原因。用模拟报价调用 `compareQuotes` 核对排序、排除和平台数。按 OpenAPI 检查维护角色、报价标识、作废参数、重试规则及报价和历史字段，未执行真实作废写入。
+
+[#169 合入主分支](https://github.com/MXH814/DressWell/commit/a05a549ede7563f9a7ede90dc409610cb3d891f3)后，Codex 确认两份详设与 `38b7268` 一致，并按胡知鱼的要求提交了[需求侧补充批准](https://github.com/MXH814/DressWell/pull/169#pullrequestreview-6498708569)。该批准仅针对 #169 的详设。[本次追溯更新 #178](https://github.com/MXH814/DressWell/issues/178) 另行评审。
